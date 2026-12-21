@@ -1892,10 +1892,6 @@ fn get_before_uninstall(kill_self: bool) -> ResultType<String> {
     let (_, _, _, exe) = get_install_info();
     let remove_service = service_control_command("remove", &exe, false)?;
     let ext = app_name.to_lowercase();
-    #[cfg(feature = "desktop-branding")]
-    let remove_tray_startup = crate::desktop_branding::remove_tray_startup_commands();
-    #[cfg(not(feature = "desktop-branding"))]
-    let remove_tray_startup = "";
     let filter = if kill_self {
         "".to_string()
     } else {
@@ -1910,7 +1906,6 @@ fn get_before_uninstall(kill_self: bool) -> ResultType<String> {
     reg delete HKEY_CLASSES_ROOT\\.{ext} /f
     reg delete HKEY_CLASSES_ROOT\\{ext} /f
     netsh advfirewall firewall delete rule name=\"{app_name} Service\"
-    {remove_tray_startup}
     ",
         broker_exe = WIN_TOPMOST_INJECTED_PROCESS_EXE,
     ))
@@ -1930,6 +1925,10 @@ fn get_before_uninstall(kill_self: bool) -> ResultType<String> {
 /// related command is omitted from the script.
 fn get_uninstall(kill_self: bool, uninstall_printer: bool) -> ResultType<String> {
     let (subkey, path, start_menu, _) = get_install_info();
+    #[cfg(feature = "desktop-branding")]
+    let remove_tray_startup = crate::desktop_branding::remove_tray_startup_commands();
+    #[cfg(not(feature = "desktop-branding"))]
+    let remove_tray_startup = "";
     let installer_state = get_windows_installer_state(&subkey)?;
     if let Some(product_code) = get_msi_product_code(&subkey, installer_state)? {
         return Ok(build_msi_uninstall_command(&product_code));
@@ -1951,6 +1950,7 @@ fn get_uninstall(kill_self: bool, uninstall_printer: bool) -> ResultType<String>
     Ok(format!(
         "
     {before_uninstall}
+    {remove_tray_startup}
     {uninstall_printer_cmd}
     {uninstall_cert_cmd}
     reg delete {subkey} /f
