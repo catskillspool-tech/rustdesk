@@ -238,6 +238,19 @@ fn perform(action: &str, state: &mut State) -> ResultType<()> {
 
 pub(super) fn pe_product_version(path: &Path) -> ResultType<Version> {
     use std::{ffi::c_void, os::windows::ffi::OsStrExt, ptr};
+    use std::io::{Seek, SeekFrom};
+    let mut executable = fs::File::open(path)?;
+    let mut dos = [0u8; 64];
+    executable.read_exact(&mut dos)?;
+    if &dos[..2] != b"MZ" { bail!("Not a Windows executable"); }
+    let offset = u32::from_le_bytes(dos[60..64].try_into()?);
+    if offset < 64 || offset > 1024 * 1024 { bail!("Invalid PE header offset"); }
+    executable.seek(SeekFrom::Start(offset as u64))?;
+    let mut header = [0u8; 6];
+    executable.read_exact(&mut header)?;
+    if &header[..4] != b"PE\0\0" || u16::from_le_bytes([header[4], header[5]]) != 0x8664 {
+        bail!("Desktop requires an x64 Windows executable");
+    }
     #[link(name = "version")]
     extern "system" {
         fn GetFileVersionInfoSizeW(name: *const u16, handle: *mut u32) -> u32;
@@ -287,6 +300,25 @@ pub(super) fn pe_product_version(path: &Path) -> ResultType<Version> {
     if info[0] != 0xFEEF04BD {
         bail!("Invalid fixed PE version signature");
     }
+    let translation: Vec<u16> = "\\VarFileInfo\\Translation".encode_utf16().chain(Some(0)).collect();
+    let mut translation_ptr = ptr::null_mut();
+    let mut translation_length = 0;
+    let translated = unsafe { VerQueryValueW(buffer.as_ptr().cast(), translation.as_ptr(), &mut translation_ptr, &mut translation_length) } != 0;
+    let address = translation_ptr as usize;
+    if !translated || translation_length < 4 || address < start || address.checked_add(4).map_or(true, |end| end > start + buffer.len()) {
+        bail!("Missing PE product translation");
+    }
+    let pair = unsafe { ptr::read_unaligned(translation_ptr.cast::<[u16; 2]>()) };
+    let query: Vec<u16> = format!("\\StringFileInfo\\{:04x}{:04x}\\ProductName", pair[0], pair[1]).encode_utf16().chain(Some(0)).collect();
+    let mut name_ptr = ptr::null_mut();
+    let mut name_length = 0;
+    let named = unsafe { VerQueryValueW(buffer.as_ptr().cast(), query.as_ptr(), &mut name_ptr, &mut name_length) } != 0;
+    let address = name_ptr as usize;
+    if !named || name_length == 0 || name_length > 256 || address < start || address.checked_add(name_length as usize * 2).map_or(true, |end| end > start + buffer.len()) {
+        bail!("Missing PE ProductName");
+    }
+    let name = unsafe { std::slice::from_raw_parts(name_ptr.cast::<u16>(), name_length as usize) };
+    if String::from_utf16(name)?.trim_end_matches('\0') != "Desktop" { bail!("Installer PE product is not Desktop"); }
     Ok(Version([
         (info[4] >> 16) as u16,
         info[4] as u16,
