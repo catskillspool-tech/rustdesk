@@ -79,6 +79,7 @@ cadence (for example eight minutes); do not reuse a shorter legacy agent timeout
 not imply that rendezvous is reachable. Display `rendezvous_key_confirmed`
 separately from agent heartbeat, and do not claim remote connection readiness
 merely because a management HTTP check-in arrived.
+`native_service_running` reports the native service separately from the manager.
 Use `connection_approval_mode` for the actual native policy. Fresh pairing sets
 `click`; explicitly migrated installations retain their approved authentication
 settings. A native-connect capability does not grant an unattended password or

@@ -89,6 +89,10 @@ namespace DesktopRemote.Management
             return new Dictionary<string, bool> { { "registration_absent", registration }, { "service_absent", serviceAbsent }, { "executable_absent", !FilePresent(Product.Application) }, { "processes_absent", processAbsent } };
         }
         internal static bool Complete() { return Absence().Values.All(value => value); }
+        internal static bool NativeRunning()
+        {
+            using (var service = Find("Desktop")) return service != null && service.Status == ServiceControllerStatus.Running;
+        }
         internal static void ValidateNativeProcesses()
         {
             foreach (var process in Process.GetProcessesByName("Desktop"))
@@ -139,6 +143,7 @@ namespace DesktopRemote.Management
                 product_version = native == null ? enrollment.ProductVersion : Json.Text(native, "product_version"), management_protocol = 2,
                 rustdesk_id = native == null ? null : Json.Text(native, "id"), id_verified = native != null,
                 rendezvous_key_confirmed = native != null && Json.Flag(native, "server_key_confirmed"),
+                native_service_running = Services.NativeRunning(),
                 connection_approval_mode = native == null ? null : Json.Text(native, "approval_mode"),
                 installation_hash = enrollment.ExecutableHash, error_code = error,
                 last_management_error = lastError,
@@ -198,6 +203,9 @@ namespace DesktopRemote.Management
             var claim = await portal.Post("/jobs/" + id + "/start", new { device_id = enrollment.DeviceId, installation_id = enrollment.InstallationId, installation_hash = enrollment.ExecutableHash }, enrollment.Credential);
             if (!Json.Flag(claim, "claimed") || Json.Text(claim, "request_id") != id || Json.Text(claim, "device_id") != enrollment.DeviceId)
                 throw new InvalidOperationException("The job was not claimed; it may have been cancelled. No uninstall was started.");
+            Native.SameBinding(enrollment);
+            Services.ValidateNativeService();
+            Services.ValidateNativeProcesses();
             var removal = new Removal { RequestId = id, DeviceId = enrollment.DeviceId, Started = DateTime.UtcNow, Boot = Services.Boot(), Phase = "in_progress" };
             Storage.Save("removal.dpapi", removal, true);
             using (var process = Process.Start(new ProcessStartInfo(Product.Application, "--uninstall") { UseShellExecute = false, CreateNoWindow = true }))

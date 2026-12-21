@@ -81,6 +81,7 @@ namespace DesktopRemote.Management
                     await Task.Delay(1000);
                 } while (DateTime.UtcNow < deadline);
                 Services.ValidateNativeService();
+                if (!Services.NativeRunning()) throw new InvalidOperationException("The native service is not running. Management activation was not confirmed.");
                 Native.SameServer(enrollment, actual);
                 if (Json.Text(actual, "id") != enrollment.RustDeskId || Json.Flag(actual, "viewer_only")) throw new InvalidOperationException("The service identity does not match the locally approved ID.");
                 if (previousMode == "viewer" && Json.Text(actual, "approval_mode") != "click") throw new InvalidOperationException("The service did not retain the required local connection approval setting.");
@@ -96,6 +97,11 @@ namespace DesktopRemote.Management
                 if (!Json.Flag(reply, "activated") || Json.Text(reply, "device_id") != enrollment.DeviceId || Json.Text(reply, "account_id") != enrollment.AccountId ||
                     Json.Text(reply, "site_id") != enrollment.SiteId || Json.Text(reply, "rustdesk_id") != enrollment.RustDeskId)
                     throw new InvalidOperationException("The portal has not confirmed this exact account/site/device activation.");
+                actual = Native.Status();
+                Native.SameServer(enrollment, actual);
+                Services.ValidateNativeService();
+                if (!Services.NativeRunning() || Json.Text(actual, "id") != enrollment.RustDeskId || Storage.Hash(Product.Application) != enrollment.ExecutableHash || Native.Version() != enrollment.ProductVersion)
+                    throw new InvalidOperationException("The approved installation changed during activation. Its protected pairing was retained for review.");
                 enrollment.ExecutableHash = Storage.Hash(Product.Application);
                 enrollment.ProductVersion = Native.Version();
                 enrollment.Activated = true;
