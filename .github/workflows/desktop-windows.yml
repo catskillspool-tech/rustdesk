@@ -10,6 +10,7 @@ jobs:
     uses: ./.github/workflows/bridge.yml
     with:
       use-cache: false
+      include-new-flutter: false
   topmost:
     uses: ./.github/workflows/third-party-RustDeskTempTopMostWindow.yml
     with:
