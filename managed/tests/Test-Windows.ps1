@@ -50,7 +50,9 @@ foreach($name in @('Desktop','RustDesk')) {
         $directory=Join-Path $profile "$name\config"; $null=New-Item -ItemType Directory -Path $directory -Force
         [IO.File]::WriteAllText((Join-Path $directory "$($name)2.toml"),$config,(New-Object Text.UTF8Encoding($false)))
     }
-    $null=New-NetFirewallRule -DisplayName "Desktop managed test isolate $name" -Direction Outbound -Action Block -Program (Join-Path $env:ProgramFiles "$name\$name.exe")
+    foreach($direction in @('Inbound','Outbound')) {
+        $null=New-NetFirewallRule -DisplayName "Desktop managed test isolate $name $direction" -Direction $direction -Action Block -Program (Join-Path $env:ProgramFiles "$name\$name.exe") -RemoteAddress @('0.0.0.0-126.255.255.255','128.0.0.0-255.255.255.255','::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff')
+    }
 }
 $null=New-NetFirewallRule -DisplayName 'Desktop test isolate manager' -Direction Outbound -Action Block -Program $component
 $null=New-NetFirewallRule -DisplayName 'Desktop test isolate production server' -Direction Outbound -Action Block -RemoteAddress '129.213.53.59'
