@@ -242,12 +242,15 @@ namespace DesktopRemote.Management
     {
         internal static string Run(string executable, string arguments, int timeout = 60000)
         {
+            var elapsed = Stopwatch.StartNew();
             using (var process = Process.Start(new ProcessStartInfo(executable, arguments) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true }))
             {
                 var output = process.StandardOutput.ReadToEndAsync();
                 var error = process.StandardError.ReadToEndAsync();
                 if (!process.WaitForExit(timeout)) throw new InvalidOperationException("The native operation timed out; inspect its state before retrying.");
                 if (process.ExitCode != 0) throw new InvalidOperationException("The native operation failed (exit " + process.ExitCode + ").");
+                var remaining = Math.Max(0, timeout - (int)Math.Min(elapsed.ElapsedMilliseconds, Int32.MaxValue));
+                if (!Task.WaitAll(new Task[] { output, error }, remaining)) throw new InvalidOperationException("The native output did not close before the operation timeout. Inspect the installed state before retrying.");
                 error.GetAwaiter().GetResult();
                 return output.GetAwaiter().GetResult().Trim();
             }

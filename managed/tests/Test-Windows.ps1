@@ -20,6 +20,16 @@ function Uninstall-Native {
     # Native removal can terminate its own EXE launcher. The checks below,
     # rather than that launcher's exit code, establish actual removal.
 }
+function Wait-Fixture([string]$File,[string]$Name) {
+    $deadline=[DateTime]::UtcNow.AddMinutes(3)
+    do {
+        $service=Get-Service $Name -ErrorAction SilentlyContinue
+        $maintenance=@(Get-CimInstance Win32_Process -Filter ("Name='"+$Name+".exe'") | Where-Object { $_.CommandLine -match '(?:^|\s)--(?:silent-install|update)(?:\s|$)' })
+        if((Test-Path $File) -and (Test-Path ("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\"+$Name)) -and $service -and $service.Status -eq 'Running' -and $maintenance.Count -eq 0) { return }
+        Start-Sleep -Seconds 2
+    } while([DateTime]::UtcNow -lt $deadline)
+    throw ('Fixture installation did not complete: '+$Name)
+}
 function Run-SystemTest([string]$Arguments) {
     $taskName='DesktopDisposableMockRemoval'
     $action=New-ScheduledTaskAction -Execute $tests -Argument $Arguments
@@ -60,10 +70,12 @@ $stockSetup=Join-Path $env:RUNNER_TEMP 'stock-fixture.exe'
 Invoke-WebRequest 'https://github.com/rustdesk/rustdesk/releases/download/1.5.5/rustdesk-1.5.5-x86_64.exe' -OutFile $stockSetup -UseBasicParsing
 if((Get-FileHash $stockSetup -Algorithm SHA256).Hash -ine '24102101febd3cecd44a31b015c36221bb21bd5369a580435252b43353888cd9') { throw 'Stock fixture hash mismatch.' }
 Run-Checked $stockSetup '--silent-install'
+Wait-Fixture $stock 'RustDesk'
 $stockHash=(Get-FileHash $stock -Algorithm SHA256).Hash
 # The reviewed 1.5.5.1 needs a deliberate maintenance window. Its profiles and
 # real identity are checked by the new payload's canonical configuration audit.
 Run-Checked (Join-Path $package 'LegacySetup.exe') '--silent-install'
+Wait-Fixture $app 'Desktop'
 Stop-Service Desktop -ErrorAction Stop
 foreach($process in @(Get-Process Desktop -ErrorAction SilentlyContinue)) { if($process.Path -ieq $app) { Stop-Process -Id $process.Id -Force } }
 Run-Checked $setup '--install-viewer --no-weekly --quiet'
