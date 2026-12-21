@@ -134,6 +134,7 @@ namespace DesktopRemote.Management
             {
                 viewer.Text = "Update existing Desktop — retain its existing native access settings";
                 status.Text = "This installation is not portal-paired. Existing native incoming/authentication settings are retained; updating does not authorize a new portal account.";
+                if (File.Exists(Product.Component)) weekly.Checked = WeeklyUpdates.Enabled;
             }
             if (enrollment != null && enrollment.Activated)
             {

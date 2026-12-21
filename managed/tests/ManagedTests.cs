@@ -101,12 +101,23 @@ namespace DesktopRemote.Management
                 using(var bitmap=new System.Drawing.Bitmap(window.Width,window.Height)) { window.DrawToBitmap(bitmap,new System.Drawing.Rectangle(0,0,window.Width,window.Height)); bitmap.Save(Path.Combine(output,"setup-choices.png")); }
                 window.Close();
             }
-            var native=NativeDummy(); var portal=new MockPortal {Server=Json.Object(native,"server_identity")};
+            var native=Native.Status(); var portal=new MockPortal {Server=Json.Object(native,"server_identity")};
             using(var window=new ManagementWindow(portal)) {
                 window.Show(); System.Windows.Forms.Application.DoEvents();
+                Controls(window).OfType<System.Windows.Forms.Button>().Single(button=>button.Text=="Start pairing").PerformClick();
+                var deadline=DateTime.UtcNow.AddSeconds(12);
+                while(DateTime.UtcNow<deadline && !Controls(window).OfType<System.Windows.Forms.TextBox>().Any(box=>box.Text.Contains("Requesting account: Dummy Owner A"))) {
+                    System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(50);
+                }
+                Assert(Controls(window).OfType<System.Windows.Forms.TextBox>().Any(box=>box.Text.Contains("Requesting account: Dummy Owner A") && box.Text.Contains("Site: Test VM")),"local approval displays the mock account and site");
+                Assert(!Controls(window).OfType<System.Windows.Forms.Button>().Single(button=>button.Text=="Approve on this PC").Enabled,"local approval button stays disabled without the consent checkbox");
                 using(var bitmap=new System.Drawing.Bitmap(window.Width,window.Height)) { window.DrawToBitmap(bitmap,new System.Drawing.Rectangle(0,0,window.Width,window.Height)); bitmap.Save(Path.Combine(output,"local-pairing.png")); }
                 window.Close();
             }
+        }
+        private static IEnumerable<System.Windows.Forms.Control> Controls(System.Windows.Forms.Control parent)
+        {
+            foreach(System.Windows.Forms.Control child in parent.Controls) { yield return child; foreach(var descendant in Controls(child)) yield return descendant; }
         }
         private static async Task PairVm()
         {
