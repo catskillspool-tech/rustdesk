@@ -96,6 +96,9 @@ jobs:
           if ($LASTEXITCODE) { throw 'Feature selection failed' }
           cargo test --locked --release --lib --features $features desktop_
           if ($LASTEXITCODE) { throw 'Desktop Rust tests failed' }
+      - name: Include verified upstream Windows driver payloads
+        shell: powershell
+        run: ./res/prepare-desktop-drivers.ps1 -OutputDirectory ./flutter/build/windows/x64/runner/Release
       - name: Package setup
         shell: pwsh
         run: |
