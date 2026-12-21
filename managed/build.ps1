@@ -48,6 +48,6 @@ foreach ($file in @($manager,$setup)) {
     $metadata = (Get-Item -LiteralPath $file).VersionInfo
     if ($metadata.ProductName -ne 'Desktop' -or $metadata.ProductVersion -ne $Version) { throw 'Compiled PE metadata mismatch.' }
 }
-@{product='DesktopRemote'; architecture='x64'; product_version=$Version; sha256=(Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant(); bytes=(Get-Item $setup).Length; windows_signature=(Get-AuthenticodeSignature $setup).Status.ToString(); native_sha256=$hash} | ConvertTo-Json | Set-Content (Join-Path $output 'Package.json')
+@{product='DesktopRemote'; architecture='x64'; product_version=$Version; sha256=(Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant(); bytes=(Get-Item $setup).Length; windows_signature=(Get-AuthenticodeSignature $setup).Status.ToString(); native_sha256=$hash; management_sha256=(Get-FileHash $manager -Algorithm SHA256).Hash.ToLowerInvariant()} | ConvertTo-Json | Set-Content (Join-Path $output 'Package.json')
 Copy-Item -LiteralPath (Join-Path $root 'LICENCE') -Destination (Join-Path $output 'LICENSE-Desktop.txt')
 Write-Output 'Built self-contained managed preview installer. No installer was executed.'

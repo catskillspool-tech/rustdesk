@@ -272,7 +272,11 @@ namespace DesktopRemote.Management
                         catch (RemovalRejectedException) { /* A sanitized preflight result is retained for the next check-in. */ }
                         catch (Exception) { Storage.Save("last-error.json", new { error_code = "management_transport_or_storage_failed", at = DateTime.UtcNow.ToString("o") }); }
                         try { WeeklyUpdates.Check(); }
-                        catch (Exception) { Storage.Save("last-update.json", new { status = "failed", message = "The weekly check failed. The installed version was retained." }); }
+                        catch (Exception)
+                        {
+                            Storage.Save("last-update.json", new { status = "failed", message = "The weekly check failed. The installed version was retained." });
+                            using (var key = Registry.LocalMachine.CreateSubKey(Product.RegistryPath)) { key.SetValue("UpdateState", "failed"); key.SetValue("AvailableVersion", ""); }
+                        }
                         if (stop.WaitOne(TimeSpan.FromMinutes(3))) break;
                     }
                 }

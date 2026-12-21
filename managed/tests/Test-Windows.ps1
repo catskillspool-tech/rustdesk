@@ -72,6 +72,7 @@ while(((Test-Path $app) -or (Test-Path $component)) -and [DateTime]::UtcNow -lt 
 if((Test-Path $app) -or (Test-Path $component)) { throw 'Legacy migration fixture cleanup incomplete.' }
 Run-Checked $setup '--install-viewer --no-weekly --quiet'
 if(-not(Test-Path $app) -or -not(Test-Path $component)) { throw 'Bundled installation incomplete.' }
+if((Get-FileHash $component -Algorithm SHA256).Hash -cne (Get-FileHash (Join-Path $package 'DesktopManager.exe') -Algorithm SHA256).Hash) { throw 'Installed management component does not match the embedded build.' }
 if((Get-Item $app).VersionInfo.ProductVersion -ne '1.5.5.2') { throw 'Installed PE version mismatch.' }
 if((Get-ItemProperty 'HKLM:\SOFTWARE\DesktopRemote\Management').Mode -ne 'viewer') { throw 'Fresh install enabled incoming management.' }
 if(Test-Path (Join-Path $state 'enrollment.dpapi')) { throw 'Viewer was enrolled without consent.' }
@@ -79,10 +80,16 @@ if(Get-Service DesktopRemoteManagement -ErrorAction SilentlyContinue) { throw 'N
 foreach($shortcut in @("$env:PUBLIC\Desktop\Desktop.lnk","$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Desktop","$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\Desktop Tray.lnk")) { if(Test-Path $shortcut) { throw 'Unexpected shortcut.' } }
 if((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run').'Desktop Tray' -cne ('"'+$app+'" --tray')) { throw 'Visible tray startup missing.' }
 if(-not(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Desktop').UninstallString) { throw 'Windows uninstall missing.' }
+$uninstall=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Desktop'
+if($uninstall.SystemComponent -eq 1 -or $uninstall.NoRemove -eq 1) { throw 'Windows uninstall was hidden or disabled.' }
+$desktopHandler=(Get-ItemProperty 'Registry::HKEY_CLASSES_ROOT\desktop\shell\open\command').'(default)'
+$stockHandler=(Get-ItemProperty 'Registry::HKEY_CLASSES_ROOT\rustdesk\shell\open\command').'(default)'
+if(-not $desktopHandler.Contains($app) -or -not $stockHandler.Contains($stock)) { throw 'Viewer-side launch handlers were not kept separate.' }
 Run-Checked $tests '--pure'
 Run-Checked $tests '--screenshots'
 & (Join-Path $PSScriptRoot 'Test-NativeConnection.ps1') -SetupPath $setup
 Run-Checked $tests '--vm-pair'
+if((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Desktop').DisplayVersion -ne '1.5.5.2') { throw 'Pairing truncated the Installed apps version.' }
 # Stop the network transport service while the in-process mock owns check-ins.
 Stop-Service DesktopRemoteManagement -ErrorAction Stop
 Run-Checked $setup '--install-viewer --no-weekly --quiet'

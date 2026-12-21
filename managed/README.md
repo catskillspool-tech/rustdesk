@@ -130,6 +130,12 @@ merely by declaring a capability.
 
 The final delivery report must distinguish observed pass/fail/pending rows.
 Passing mock tests must never be labeled real portal end-to-end success.
+The mock removal harness compiles the same management source and executes its
+agent under SYSTEM; it does not replace the delivered service's fixed HTTPS
+transport with an insecure override. The installed bundled service's startup,
+native uninstall hook and independent finalizer are checked separately. A job
+received by the delivered service over real preview HTTPS remains an end-to-end
+release gate, even if all mock/source-component assertions pass.
 
 ## Build and source
 
