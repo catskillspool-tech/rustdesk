@@ -40,11 +40,20 @@ jobs:
       - uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0
         with:
           version: '15.0.6'
-      - uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225
-        with:
-          channel: stable
-          flutter-version: '3.24.5'
-          architecture: x64
+      - name: Install pinned Flutter SDK with Windows archive tools
+        shell: pwsh
+        run: |
+          # SHA-256 from Flutter's official releases_windows.json for 3.24.5 x64.
+          $archive = Join-Path $env:RUNNER_TEMP 'flutter-sdk.zip'
+          $destination = Join-Path $env:RUNNER_TEMP 'flutter-sdk'
+          Invoke-WebRequest https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.24.5-stable.zip -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ine 'b8a7485acd3c6fb23a76b7ac09f89e8d93d62fbff7147c6f5f8c5686d949eeac') { throw 'Flutter SDK digest mismatch' }
+          & (Get-Command 7z.exe -ErrorAction Stop).Source x $archive "-o$destination" -y
+          if ($LASTEXITCODE) { throw 'Flutter SDK extraction failed' }
+          $flutterRoot = Join-Path $destination 'flutter'
+          if (-not (Test-Path "$flutterRoot/bin/flutter.bat")) { throw 'Flutter SDK executable missing' }
+          "$flutterRoot/bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "FLUTTER_ROOT=$flutterRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
         with:
           toolchain: '1.75'
