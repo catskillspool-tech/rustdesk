@@ -10,6 +10,10 @@ use serde_derive::{Deserialize, Serialize};
 mod windows;
 #[cfg(windows)]
 pub(crate) use windows::{command, start_optional_checks};
+#[cfg(windows)]
+pub(crate) fn current_product_version() -> ResultType<String> {
+    Ok(windows::pe_product_version(&std::env::current_exe()?)?.text())
+}
 
 const FEED: &str = "https://bungalowportal.com/desktop/updates/desktop-remote/latest.json";
 const DOWNLOAD_BASE: &str = "https://bungalowportal.com/desktop/updates/desktop-remote";

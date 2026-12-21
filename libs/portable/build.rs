@@ -4,15 +4,22 @@ fn main() {
         use std::io::Write;
         let mut res = winres::WindowsResource::new();
         println!("cargo:rerun-if-env-changed=DESKTOP_BRANDING");
+        println!("cargo:rerun-if-env-changed=DESKTOP_PACKAGE_VERSION");
         if std::env::var("DESKTOP_BRANDING").as_deref() == Ok("1") {
+            let version = std::env::var("DESKTOP_PACKAGE_VERSION").unwrap_or_else(|_| "1.5.5.2".to_owned());
+            let parts = version.split('.').map(str::parse::<u16>).collect::<Result<Vec<_>, _>>().unwrap_or_default();
+            if parts.len() != 4 { eprintln!("Invalid Desktop package version"); std::process::exit(1); }
+            let numeric = parts.iter().fold(0u64, |value, part| (value << 16) | *part as u64);
             println!("cargo:rustc-cfg=desktop_branding");
             res.set_icon("../../flutter/windows/runner/resources/desktop_icon.ico")
                 .set("ProductName", "Desktop")
                 .set("CompanyName", "Desktop")
-                .set("OriginalFilename", "DesktopRemote-Setup-1.5.5.1.exe")
+                .set("OriginalFilename", &format!("DesktopPayload-Setup-{version}.exe"))
                 .set("FileDescription", "Desktop Remote Access Setup")
-                .set("ProductVersion", "1.5.5.1")
-                .set_version_info(winres::VersionInfo::PRODUCTVERSION, 0x0001_0005_0005_0001);
+                .set("ProductVersion", &version)
+                .set("FileVersion", &version)
+                .set_version_info(winres::VersionInfo::PRODUCTVERSION, numeric)
+                .set_version_info(winres::VersionInfo::FILEVERSION, numeric);
         } else {
             res.set_icon("../../res/icon.ico");
         }

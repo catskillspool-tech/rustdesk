@@ -1673,6 +1673,10 @@ pub fn install_me(options: &str, path: String, silent: bool, debug: bool) -> Res
     let desktop_options = crate::desktop_branding::install_options(options);
     #[cfg(feature = "desktop-branding")]
     let options = desktop_options.as_str();
+    #[cfg(feature = "desktop-branding")]
+    let desktop_mode_commands = crate::desktop_management::fresh_install_commands();
+    #[cfg(not(feature = "desktop-branding"))]
+    let desktop_mode_commands = "";
     // MSI and EXE installations use different registry layouts, so MSI-to-EXE upgrades are not supported.
     let (installed_subkey, _, _, _) = get_install_info();
     if get_windows_installer_state(&installed_subkey)? == Some(true) {
@@ -1787,7 +1791,7 @@ if exist \"{tmp_path}\\{app_name} Tray.lnk\" del /f /q \"{tmp_path}\\{app_name} 
         Config::set_option("api-server".into(), lic.api);
     }
 
-    let tray_shortcuts = if config::is_outgoing_only() {
+    let tray_shortcuts = if config::is_outgoing_only() && !cfg!(feature = "desktop-branding") {
         "".to_owned()
     } else {
         #[cfg(feature = "desktop-branding")]
@@ -1829,6 +1833,7 @@ copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\
 chcp 65001
 md \"{path}\"
 {copy_exe}
+{desktop_mode_commands}
 reg add {subkey} /f
 reg add {subkey} /f /v DisplayIcon /t REG_SZ /d \"{display_icon}\"
 reg add {subkey} /f /v DisplayName /t REG_SZ /d \"{app_name}\"
@@ -1985,7 +1990,10 @@ pub fn uninstall_me(kill_self: bool) -> ResultType<()> {
             }
         }
     }
-    run_cmds(get_uninstall(kill_self, true)?, true, "uninstall")
+    let commands = get_uninstall(kill_self, true)?;
+    #[cfg(feature = "desktop-branding")]
+    let commands = commands + &crate::desktop_management::after_local_uninstall_commands();
+    run_cmds(commands, true, "uninstall")
 }
 
 fn write_vbs(cmds: String, tip: &str) -> ResultType<PathBuf> {

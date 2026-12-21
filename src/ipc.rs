@@ -984,6 +984,11 @@ async fn handle(data: Data, stream: &mut Connection) {
         }
         Data::Config((name, value)) => match value {
             None => {
+                #[cfg(all(windows, feature = "desktop-branding"))]
+                if name == "desktop-management-status" {
+                    allow_err!(stream.send(&Data::Config((name, Some(crate::desktop_management::local_status())))).await);
+                    return;
+                }
                 let value;
                 if name == "id" {
                     value = Some(Config::get_id());

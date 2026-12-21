@@ -1,0 +1,133 @@
+name: Desktop managed native payload
+on:
+  workflow_dispatch:
+  push:
+    branches: [desktop-managed-preview-1552]
+    paths:
+      - 'src/**'
+      - 'libs/**'
+      - 'flutter/**'
+      - 'res/**'
+      - 'Cargo.*'
+      - 'build.py'
+      - 'build.rs'
+      - '.github/workflows/desktop-managed-native.yml'
+permissions:
+  contents: read
+jobs:
+  bridge:
+    uses: ./.github/workflows/bridge.yml
+    with:
+      use-cache: false
+      include-new-flutter: false
+  topmost:
+    uses: ./.github/workflows/third-party-RustDeskTempTopMostWindow.yml
+    with:
+      upload-artifact: true
+      target: windows-2022
+      configuration: Release
+      platform: x64
+      target_version: Windows10
+  windows:
+    needs: [bridge, topmost]
+    runs-on: windows-2022
+    timeout-minutes: 180
+    env:
+      DESKTOP_BRANDING: '1'
+      VCPKG_DEFAULT_TRIPLET: x64-windows-static
+      VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
+      VCPKG_BINARY_SOURCES: clear
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: bridge-artifact
+          path: ./
+      - uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0
+        with:
+          version: '15.0.6'
+      - name: Install pinned Flutter SDK with Windows archive tools
+        shell: pwsh
+        run: |
+          # SHA-256 from Flutter's official releases_windows.json for 3.24.5 x64.
+          $archive = Join-Path $env:RUNNER_TEMP 'flutter-sdk.zip'
+          $destination = Join-Path $env:RUNNER_TEMP 'flutter-sdk'
+          Invoke-WebRequest https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.24.5-stable.zip -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ine 'b8a7485acd3c6fb23a76b7ac09f89e8d93d62fbff7147c6f5f8c5686d949eeac') { throw 'Flutter SDK digest mismatch' }
+          & (Get-Command 7z.exe -ErrorAction Stop).Source x $archive "-o$destination" -y
+          if ($LASTEXITCODE) { throw 'Flutter SDK extraction failed' }
+          $flutterRoot = Join-Path $destination 'flutter'
+          if (-not (Test-Path "$flutterRoot/bin/flutter.bat")) { throw 'Flutter SDK executable missing' }
+          "$flutterRoot/bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "FLUTTER_ROOT=$flutterRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: '1.75'
+          components: rustfmt
+      - name: Prepare pinned Windows engine
+        shell: pwsh
+        run: |
+          flutter precache --windows
+          if ($LASTEXITCODE) { throw 'Flutter precache failed' }
+          Invoke-WebRequest https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile engine.zip
+          if ((Get-FileHash engine.zip -Algorithm SHA256).Hash -ine 'ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e') { throw 'Engine digest mismatch' }
+          Expand-Archive engine.zip -DestinationPath engine
+          $flutterRoot = $env:FLUTTER_ROOT
+          if (-not (Test-Path engine/flutter_windows.dll)) { throw 'Pinned engine archive layout changed' }
+          Copy-Item engine/* "$flutterRoot/bin/cache/artifacts/engine/windows-x64-release/" -Recurse -Force
+          git -C $flutterRoot apply "$env:GITHUB_WORKSPACE/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
+          if ($LASTEXITCODE) { throw 'Pinned Flutter patch failed' }
+      - name: Resolve pinned Flutter packages
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+      - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2
+        with:
+          vcpkgDirectory: C:\vcpkg
+          vcpkgGitCommitId: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+          doNotCache: true
+      - name: Compile native dependencies
+        shell: pwsh
+        run: |
+          & "$env:VCPKG_ROOT/vcpkg.exe" install --triplet x64-windows-static "--x-install-root=$env:VCPKG_ROOT/installed"
+          if ($LASTEXITCODE) { throw 'Native dependencies failed' }
+      - name: Build branded Windows payload
+        run: python build.py --portable --flutter --desktop-branding --skip-portable-pack --hwcodec
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: topmostwindow-artifacts-x64
+          path: flutter/build/windows/x64/runner/Release
+      - name: Test shipped Rust features
+        shell: pwsh
+        run: |
+          $features = python build.py --portable --flutter --desktop-branding --hwcodec --print-features
+          if ($LASTEXITCODE) { throw 'Feature selection failed' }
+          cargo test --locked --release --lib --features $features desktop_
+          if ($LASTEXITCODE) { throw 'Desktop Rust tests failed' }
+      - name: Include verified upstream Windows driver payloads
+        shell: powershell
+        run: ./res/prepare-desktop-drivers.ps1 -OutputDirectory ./flutter/build/windows/x64/runner/Release
+      - name: Package setup
+        shell: pwsh
+        run: |
+          python build.py --portable --flutter --desktop-branding --hwcodec --skip-cargo
+          if ($LASTEXITCODE) { throw 'Packaging failed' }
+          $version = (Get-Item DesktopPayload-Setup-1.5.5.2.exe).VersionInfo
+          if ($version.ProductName -ne 'Desktop' -or $version.ProductVersion -ne '1.5.5.2') { throw 'Incorrect setup resources' }
+          Copy-Item LICENCE LICENSE-Desktop.txt
+          Get-FileHash DesktopPayload-Setup-1.5.5.2.exe -Algorithm SHA256 | Format-List | Out-File Desktop-SHA256.txt
+      - name: Record native provenance
+        shell: pwsh
+        run: |
+          $file = Get-Item DesktopPayload-Setup-1.5.5.2.exe
+          @{commit=$env:GITHUB_SHA; product='DesktopRemote'; architecture='x64'; version='1.5.5.2'; sha256=(Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); bytes=$file.Length} | ConvertTo-Json | Set-Content NativeSource.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: Desktop-managed-native-1.5.5.2
+          path: |
+            DesktopPayload-Setup-1.5.5.2.exe
+            NativeSource.json
+            LICENSE-Desktop.txt
+          if-no-files-found: error

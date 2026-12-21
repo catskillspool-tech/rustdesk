@@ -150,6 +150,8 @@ def make_parser():
     )
     parser.add_argument('--desktop-branding', action='store_true',
                         help='Windows only: build the Desktop client for the private server')
+    parser.add_argument('--desktop-package-version', default='1.5.5.2',
+                        help='Four-part Windows ProductVersion for the optional Desktop build')
     parser.add_argument(
         '--print-features',
         action='store_true',
@@ -323,6 +325,10 @@ def get_features(args):
         if not windows:
             raise ValueError('--desktop-branding is supported only on Windows')
         features.append('desktop-branding')
+        version = args.desktop_package_version
+        if not re.fullmatch(r'(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){3}', version) or any(int(part) > 65535 for part in version.split('.')):
+            raise ValueError('Desktop ProductVersion must have four canonical 16-bit numeric parts')
+        os.environ['DESKTOP_PACKAGE_VERSION'] = version
     if args.hwcodec:
         features.append('hwcodec')
     if args.vram:
@@ -874,6 +880,13 @@ def build_flutter_arch_manjaro(version, features):
 
 
 def build_flutter_windows(version, features, skip_portable_pack):
+    branded = 'desktop-branding' in features.split(',')
+    if branded:
+        package_version = os.environ['DESKTOP_PACKAGE_VERSION']
+        header = Path(REPO_ROOT) / 'flutter/windows/runner/desktop_package_version.h'
+        contents = '#define VERSION_AS_NUMBER ' + package_version.replace('.', ',') + '\n#define VERSION_AS_STRING "' + package_version + '"\n'
+        if not header.exists() or header.read_text() != contents:
+            header.write_text(contents)
     if not skip_cargo:
         system2(f'cargo build --locked --features {features} --lib --release')
         if not os.path.exists("target/release/librustdesk.dll"):
@@ -886,7 +899,6 @@ def build_flutter_windows(version, features, skip_portable_pack):
                  flutter_build_dir_2)
     if skip_portable_pack:
         return
-    branded = 'desktop-branding' in features.split(',')
     if branded:
         runner = Path(flutter_build_dir_2) / 'rustdesk.exe'
         runner.replace(runner.with_name('Desktop.exe'))
@@ -896,7 +908,7 @@ def build_flutter_windows(version, features, skip_portable_pack):
         subprocess.run([sys.executable, 'generate.py', '-f', '../../' + flutter_build_dir_2,
                         '-o', '.', '-e', 'Desktop.exe'], check=True)
         os.chdir('../..')
-        Path('target/release/rustdesk-portable-packer.exe').replace('DesktopRemote-Setup-1.5.5.1.exe')
+        Path('target/release/rustdesk-portable-packer.exe').replace('DesktopPayload-Setup-' + os.environ['DESKTOP_PACKAGE_VERSION'] + '.exe')
         return
     system2('pip3 install -r requirements.txt')
     system2(

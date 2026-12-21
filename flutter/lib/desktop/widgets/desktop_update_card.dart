@@ -12,6 +12,10 @@ class DesktopUpdateCard extends StatefulWidget {
 class _DesktopUpdateCardState extends State<DesktopUpdateCard> {
   bool _busy = false;
   bool _scheduled = false;
+  bool? _managedWeekly;
+  String _managementMode = '';
+  String _machineAvailable = '';
+  String _lastCheck = '';
   String _message = 'Check for Desktop updates.';
   String _status = 'idle';
 
@@ -32,6 +36,13 @@ class _DesktopUpdateCardState extends State<DesktopUpdateCard> {
         _message =
             response['message'] as String? ?? 'Unable to read update status.';
         _scheduled = response['scheduled_checks'] == true;
+        _managedWeekly = response['managed_weekly_checks'] as bool?;
+      });
+      final summary = jsonDecode(await bind.mainGetCommon(key: 'desktop-management-summary')) as Map<String, dynamic>;
+      if (mounted) setState(() {
+        _managementMode = summary['mode'] as String? ?? '';
+        _machineAvailable = summary['available_version'] as String? ?? '';
+        _lastCheck = summary['last_check'] as String? ?? '';
       });
     } catch (_) {
       if (mounted) {
@@ -44,6 +55,11 @@ class _DesktopUpdateCardState extends State<DesktopUpdateCard> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _management(String action) async {
+    final result = jsonDecode(await bind.mainGetCommon(key: 'desktop-management-open-$action')) as Map<String, dynamic>;
+    if (mounted) setState(() => _message = result['message'] as String? ?? 'Unable to open management.');
   }
 
   Future<void> _install() async {
@@ -79,6 +95,7 @@ class _DesktopUpdateCardState extends State<DesktopUpdateCard> {
           const Text('Updates from Bungalow Portal.'),
           const SizedBox(height: 8),
           Text(_message),
+          Text(_managementMode == 'managed' ? 'Management pairing is configured on this PC.' : 'Installing the viewer alone does not pair this PC for management.'),
           if (_busy) const LinearProgressIndicator(),
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
@@ -89,10 +106,17 @@ class _DesktopUpdateCardState extends State<DesktopUpdateCard> {
               FilledButton(
                   onPressed: _busy ? null : _install,
                   child: const Text('Install update')),
+            OutlinedButton(onPressed: _busy ? null : () => _management('pair'), child: const Text('Add this computer / management')),
           ]),
+          if (_managedWeekly != null) ...[
+            Text('Weekly update checks: ${_managedWeekly! ? 'enabled' : 'disabled'}'),
+            if (_lastCheck.isNotEmpty) Text('Last scheduled check (UTC): $_lastCheck'),
+            if (_machineAvailable.isNotEmpty) Text('Scheduled check found Desktop $_machineAvailable. Check for updates to review and install.'),
+            TextButton(onPressed: _busy ? null : () => _management('updates'), child: const Text('Manage weekly checks (administrator)')),
+          ] else
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Check daily while Desktop is running'),
+            title: const Text('Check weekly while Desktop is running'),
             subtitle: const Text(
                 'Updates are installed only when you choose Install update.'),
             value: _scheduled,

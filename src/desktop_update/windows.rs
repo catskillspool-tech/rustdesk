@@ -7,7 +7,7 @@ use std::{
     io::{Read, Write},
     path::Path,
     sync::{Mutex, Once},
-    time::{Duration, Instant},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 const CHECK_OPTION: &str = "desktop-update-scheduled-checks";
@@ -37,14 +37,16 @@ pub(crate) fn start_optional_checks() {
     static START: Once = Once::new();
     START.call_once(|| {
         std::thread::spawn(|| {
-            let mut last_check: Option<Instant> = None;
             loop {
                 std::thread::sleep(Duration::from_secs(60));
+                if crate::desktop_management::component_installed() { continue; }
+                let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|value| value.as_secs()).unwrap_or(0);
+                let last = LocalConfig::get_option("desktop-update-last-weekly-check").parse::<u64>().unwrap_or(0);
                 if LocalConfig::get_option(CHECK_OPTION) == "Y"
-                    && last_check.map_or(true, |last| last.elapsed() >= Duration::from_secs(86400))
+                    && now.saturating_sub(last) >= 604800
                 {
+                    LocalConfig::set_option("desktop-update-last-weekly-check".to_owned(), now.to_string());
                     let _response = command("check");
-                    last_check = Some(Instant::now());
                 }
             }
         });
@@ -61,7 +63,8 @@ pub(crate) fn command(action: &str) -> String {
     }
     serde_json::json!({"status":state.status,"message":state.message,
         "available_version":state.available.as_ref().map(|release| &release.version),
-        "scheduled_checks":LocalConfig::get_option(CHECK_OPTION) == "Y"})
+        "scheduled_checks":LocalConfig::get_option(CHECK_OPTION) == "Y",
+        "managed_weekly_checks":crate::desktop_management::machine_weekly_checks()})
     .to_string()
 }
 
@@ -96,7 +99,7 @@ fn perform(action: &str, state: &mut State) -> ResultType<()> {
     if action == "state" {
         return Ok(());
     }
-    if action == "install" && !crate::updater::has_no_active_conns() {
+    if action == "install" && !crate::desktop_management::all_sessions_idle() {
         bail!("Close active remote sessions before updating Desktop");
     }
     if crate::platform::is_msi_installed()? {
@@ -108,7 +111,7 @@ fn perform(action: &str, state: &mut State) -> ResultType<()> {
     let client = reqwest::blocking::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(20))
-        .timeout(Duration::from_secs(600))
+        .timeout(Duration::from_secs(if action == "check" { 30 } else { 600 }))
         .build()?;
     let response = client.get(FEED).send()?;
     if response.status() == reqwest::StatusCode::NOT_FOUND {
@@ -197,7 +200,7 @@ fn perform(action: &str, state: &mut State) -> ResultType<()> {
         if pe_product_version(&path)? != expected {
             bail!("Installer PE ProductVersion does not match the signed release");
         }
-        if !crate::updater::has_no_active_conns() {
+        if !crate::desktop_management::all_sessions_idle() {
             bail!("A remote session started; update was deferred");
         }
         // Existing Windows handoff copies and rechecks the hash in its protected
@@ -233,7 +236,7 @@ fn perform(action: &str, state: &mut State) -> ResultType<()> {
     Ok(())
 }
 
-fn pe_product_version(path: &Path) -> ResultType<Version> {
+pub(super) fn pe_product_version(path: &Path) -> ResultType<Version> {
     use std::{ffi::c_void, os::windows::ffi::OsStrExt, ptr};
     #[link(name = "version")]
     extern "system" {

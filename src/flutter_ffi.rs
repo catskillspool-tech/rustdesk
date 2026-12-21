@@ -2760,6 +2760,10 @@ pub fn main_get_printer_names() -> SyncReturn<String> {
 
 pub fn main_get_common(key: String) -> String {
     #[cfg(all(windows, feature = "desktop-branding"))]
+    if let Some(action) = key.strip_prefix("desktop-management-") {
+        return crate::desktop_management::command(action);
+    }
+    #[cfg(all(windows, feature = "desktop-branding"))]
     if let Some(action) = key.strip_prefix("desktop-update-") {
         return crate::desktop_update::command(action);
     }
@@ -2838,7 +2842,7 @@ pub fn main_get_common(key: String) -> String {
 }
 
 pub fn main_get_common_sync(key: String) -> SyncReturn<String> {
-    if key.starts_with("desktop-update-") {
+    if key.starts_with("desktop-update-") || key.starts_with("desktop-management-open-") {
         return SyncReturn("error:use-asynchronous-update-action".to_owned());
     }
     if let Some(args) = key.strip_prefix("resolve-api-server:") {

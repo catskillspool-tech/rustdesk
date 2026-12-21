@@ -3,6 +3,7 @@ use hbb_common::config;
 
 pub(crate) fn initialize() {
     *config::APP_NAME.write().unwrap() = "Desktop".to_owned();
+    crate::desktop_management::initialize();
     let mut defaults = config::DEFAULT_SETTINGS.write().unwrap();
     for (key, value) in [
         (keys::OPTION_CUSTOM_RENDEZVOUS_SERVER, "129.213.53.59"),

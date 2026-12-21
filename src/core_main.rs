@@ -105,6 +105,8 @@ pub fn core_main() -> Option<CoreMainAction> {
         }
         i += 1;
     }
+    #[cfg(all(windows, feature = "desktop-branding"))]
+    if crate::desktop_management::dispatch_cli(&args) { return None; }
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     if args.is_empty() {
         #[cfg(target_os = "linux")]

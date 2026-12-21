@@ -23,6 +23,8 @@ pub use self::rendezvous_mediator::*;
 pub mod common;
 #[cfg(all(windows, feature = "desktop-branding"))]
 mod desktop_branding;
+#[cfg(all(windows, feature = "desktop-branding"))]
+mod desktop_management;
 #[cfg(all(feature = "desktop-branding", any(windows, test)))]
 mod desktop_update;
 #[cfg(not(any(target_os = "ios")))]

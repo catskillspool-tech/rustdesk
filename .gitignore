@@ -61,3 +61,6 @@ flutter/web/
 # Local git worktrees
 .worktrees/
 flutter/*.sh
+/flutter/windows/runner/desktop_package_version.h
+/managed/bin/
+/managed/obj/
