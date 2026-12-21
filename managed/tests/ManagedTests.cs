@@ -61,6 +61,8 @@ namespace DesktopRemote.Management
             await Refuses(()=>pairing.Complete(false),"local decline cannot issue a device credential");
             Assert(portal.CompleteCalls==0,"no token issued before local approval");
             await Refuses(()=>pairing.Begin(native,"dummy-installation"),"authorization cannot be reused");
+            portal.Account="dummy-owner-b";
+            await Refuses(async ()=>{await pairing.Complete(true);},"credential response cannot switch the locally approved account");
             foreach(var terminal in new[]{"expired","denied","revoked"}) {
                 var fake = new MockPortal {State=terminal,Server=portal.Server}; var flow = new Pairing(fake);
                 await flow.Begin(native,"dummy-installation"); Assert(await flow.Poll()==terminal,"portal "+terminal+" retained");

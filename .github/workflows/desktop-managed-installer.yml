@@ -58,6 +58,8 @@ jobs:
           if($LASTEXITCODE) { throw 'Managed contract tests failed.' }
           Copy-Item managed/native/NativeSource.json managed/bin/
           @{wrapper_commit=$env:GITHUB_SHA;native_commit=$env:NATIVE_COMMIT} | ConvertTo-Json | Set-Content managed/bin/Source.json
+          Get-Content managed/bin/Package.json
+          Get-Content managed/bin/Source.json
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: Desktop-managed-candidate

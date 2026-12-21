@@ -30,6 +30,16 @@ namespace DesktopRemote.Management
             if (Storage.Read<Removal>("removal.dpapi", true) != null) throw new InvalidOperationException("Resolve the existing removal request before updating this installation.");
             var previous = Storage.Read<UpgradeRecord>("upgrade.json");
             if (previous != null && previous.Phase != "verified" && previous.Phase != "rolled_back") throw new InvalidOperationException("A previous installation needs verification or rollback. No second installation was started.");
+            if (File.Exists(Product.Application))
+            {
+                var version = System.Version.Parse(Native.Version());
+                if (version > System.Version.Parse(BuildInfo.Version)) throw new InvalidOperationException("A downgrade was refused; the retained backup was not changed.");
+                if (version < new System.Version(1, 5, 5, 2))
+                {
+                    if (Process.GetProcessesByName("Desktop").Length != 0) throw new InvalidOperationException("Close the older Desktop and stop its service for an approved maintenance migration. The retained backup was not changed.");
+                }
+                else Activation.RequireIdle();
+            }
             if (Directory.Exists(DirectoryPath))
             {
                 if (previous == null) throw new InvalidOperationException("An unrecognized upgrade directory needs administrator review.");

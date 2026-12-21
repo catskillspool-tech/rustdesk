@@ -19,6 +19,7 @@ namespace DesktopRemote.Management
             // A service's connection count cannot prove another user's viewer
             // window is idle. Require all interactive Desktop windows closed;
             // only the fixed background roles may remain during an upgrade.
+            var backgroundProcess = false;
             using (var query = new ManagementObjectSearcher("SELECT ExecutablePath, CommandLine FROM Win32_Process WHERE Name='Desktop.exe'"))
             using (var processes = query.Get())
                 foreach (ManagementObject process in processes)
@@ -31,7 +32,9 @@ namespace DesktopRemote.Management
                         command.Equals("\"" + Product.Application + "\" " + role, StringComparison.OrdinalIgnoreCase) ||
                         command.Equals(Product.Application + " " + role, StringComparison.OrdinalIgnoreCase));
                     if (!allowed) throw new InvalidOperationException("Close all Desktop windows and sessions before installing or activating management. No working connection was stopped.");
+                    backgroundProcess = true;
                 }
+            if (!backgroundProcess) return;
             var status = Native.Status();
             object idle;
             if (status.TryGetValue("idle", out idle) && idle is bool && (bool)idle) return;

@@ -11,6 +11,10 @@ using Microsoft.Win32;
 
 namespace DesktopRemote.Management
 {
+    internal sealed class RemovalRejectedException : InvalidOperationException
+    {
+        internal RemovalRejectedException(string code) : base(code) { }
+    }
     internal sealed class Removal
     {
         public string RequestId { get; set; }
@@ -163,7 +167,7 @@ namespace DesktopRemote.Management
                 var code = known.Contains(error.Message) ? error.Message : "removal_preflight_or_verification_failed";
                 Guid id;
                 Storage.Save("last-error.json", new { error_code = code, request_id = Guid.TryParse(Json.Text(job, "request_id"), out id) ? id.ToString() : null, at = DateTime.UtcNow.ToString("o") });
-                throw;
+                throw new RemovalRejectedException(code);
             }
         }
 
@@ -251,7 +255,7 @@ namespace DesktopRemote.Management
                     while (!stop.WaitOne(0))
                     {
                         try { await agent.Tick(); }
-                        catch (InvalidOperationException) { /* A sanitized preflight result is retained for the next check-in. */ }
+                        catch (RemovalRejectedException) { /* A sanitized preflight result is retained for the next check-in. */ }
                         catch (Exception) { Storage.Save("last-error.json", new { error_code = "management_transport_or_storage_failed", at = DateTime.UtcNow.ToString("o") }); }
                         try { WeeklyUpdates.Check(); }
                         catch (Exception) { Storage.Save("last-update.json", new { status = "failed", message = "The weekly check failed. The installed version was retained." }); }

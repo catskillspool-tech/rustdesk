@@ -16,7 +16,7 @@ function Run-Checked([string]$File,[string]$Arguments,[int]$Timeout=240000) {
 }
 # Block live traffic before either native application starts. Keep stock and
 # branded identities/configurations separate; no production devices are used.
-$config = "[options]`ncustom-rendezvous-server = '127.0.0.1'`nrelay-server = '127.0.0.1'`napi-server = ''`nallow-auto-update = 'N'`n"
+$config = "[options]`ncustom-rendezvous-server = '127.0.0.1'`nrelay-server = '127.0.0.1'`napi-server = ''`napprove-mode = 'click'`ndirect-server = 'Y'`nallow-auto-update = 'N'`n"
 $profiles = @($env:APPDATA,"$env:WINDIR\ServiceProfiles\LocalService\AppData\Roaming","$env:WINDIR\System32\config\systemprofile\AppData\Roaming","$env:WINDIR\SysWOW64\config\systemprofile\AppData\Roaming",$env:ProgramData)
 foreach($name in @('Desktop','RustDesk')) {
     foreach($profile in $profiles) {
@@ -43,6 +43,7 @@ if((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run').'Des
 if(-not(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Desktop').UninstallString) { throw 'Windows uninstall missing.' }
 Run-Checked $tests '--pure'
 Run-Checked $tests '--screenshots'
+& (Join-Path $PSScriptRoot 'Test-NativeConnection.ps1') -SetupPath $setup
 Run-Checked $tests '--vm-pair'
 # Stop the network transport service while the in-process mock owns check-ins.
 Stop-Service DesktopRemoteManagement -ErrorAction Stop
