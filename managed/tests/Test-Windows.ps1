@@ -15,6 +15,8 @@ function Run-Checked([string]$File,[string]$Arguments,[int]$Timeout=240000) {
     if (-not $process.WaitForExit($Timeout)) { throw 'Test child timed out; no competing operation was started.' }
     if ($process.ExitCode -ne 0) {
         foreach($diagnostic in @((Join-Path $state 'setup-error.json'),(Join-Path $package 'LastVmResult.json'))) { if(Test-Path $diagnostic) {Get-Content $diagnostic} }
+        Get-CimInstance Win32_Process -Filter "Name='Desktop.exe'" | Select-Object ProcessId,ExecutablePath | Format-Table | Out-String | Write-Output
+        if(Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Services\Desktop') { (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\Desktop').ImagePath | Write-Output }
         throw ('Test child '+[IO.Path]::GetFileName($File)+' failed with exit ' + $process.ExitCode)
     }
 }
@@ -81,7 +83,7 @@ $stockHash=(Get-FileHash $stock -Algorithm SHA256).Hash
 Run-Checked (Join-Path $package 'LegacySetup.exe') '--silent-install'
 Wait-Fixture $app 'Desktop'
 Stop-Service Desktop -ErrorAction Stop
-foreach($process in @(Get-Process Desktop -ErrorAction SilentlyContinue)) { if($process.Path -ieq $app) { Stop-Process -Id $process.Id -Force } }
+foreach($process in @(Get-Process Desktop -ErrorAction SilentlyContinue)) { if($process.Path -ieq $app) { Stop-Process -Id $process.Id -Force; if(-not $process.WaitForExit(30000)) {throw 'Legacy fixture process did not exit.'} } }
 Run-Checked $setup '--install-viewer --no-weekly --quiet'
 if((Get-Item $app).VersionInfo.ProductVersion -ne '1.5.5.2') { throw 'Legacy maintenance migration failed.' }
 Uninstall-Native

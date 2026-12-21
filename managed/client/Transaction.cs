@@ -105,7 +105,7 @@ namespace DesktopRemote.Management
         internal static void InstallNative(UpgradeRecord record)
         {
             record.Phase = "installing"; Storage.Save("upgrade.json", record);
-            Native.Run(Payload, record.Existing ? "--update" : "--silent-install", 240000);
+            Native.RunInstaller(Payload, record.Existing ? "--update" : "--silent-install");
             var deadline = DateTime.UtcNow.AddSeconds(30);
             while (DateTime.UtcNow < deadline && (!File.Exists(Product.Application) || Native.Version() != BuildInfo.Version)) System.Threading.Thread.Sleep(500);
             if (!File.Exists(Product.Application) || Native.Version() != BuildInfo.Version) throw new InvalidOperationException("The native installation did not reach the expected ProductVersion. Its backup is retained.");

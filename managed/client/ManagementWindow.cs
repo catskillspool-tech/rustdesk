@@ -69,7 +69,7 @@ namespace DesktopRemote.Management
                         // existing ID/config into its Windows service account.
                         var payload = Path.Combine(Product.ComponentDirectory, "DesktopPayload.exe");
                         if (Storage.Hash(payload) != BuildInfo.NativePayloadHash) throw new InvalidOperationException("The bundled native payload changed.");
-                        Native.Run(payload, "--silent-install", 180000);
+                        Native.RunInstaller(payload, "--silent-install", 180000);
                     }
                 }
                 var deadline = DateTime.UtcNow.AddSeconds(30);

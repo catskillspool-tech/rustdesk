@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Management;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.AccessControl;
@@ -240,6 +241,34 @@ namespace DesktopRemote.Management
 
     internal static class Native
     {
+        internal static void RunInstaller(string executable, string arguments, int timeout = 240000)
+        {
+            if (arguments != "--update" && arguments != "--silent-install") throw new InvalidOperationException("Unsupported native installation operation.");
+            var elapsed = Stopwatch.StartNew();
+            // The portable proxy exits after spawning its native child. Do not
+            // redirect pipes inherited by the tray that survives installation.
+            using (var process = Process.Start(new ProcessStartInfo(executable, arguments) { UseShellExecute = false, CreateNoWindow = true }))
+            {
+                if (!process.WaitForExit(timeout)) throw new InvalidOperationException("The native installer launcher timed out. Inspect its state before retrying.");
+                if (process.ExitCode != 0) throw new InvalidOperationException("The native installer launcher failed (exit " + process.ExitCode + ").");
+            }
+            while (elapsed.ElapsedMilliseconds < timeout)
+            {
+                var installing = false;
+                using (var query = new ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE Name='Desktop.exe'"))
+                using (var processes = query.Get())
+                    foreach (ManagementObject process in processes)
+                    {
+                        var command = process["CommandLine"] as string;
+                        if (command == null) throw new InvalidOperationException("A native process could not be inspected; installation completion was not confirmed.");
+                        if (command.TrimEnd().EndsWith(" " + arguments, StringComparison.Ordinal)) installing = true;
+                    }
+                if (!installing) return;
+                Thread.Sleep(500);
+            }
+            throw new InvalidOperationException("The native installation timed out. No competing operation was started.");
+        }
+
         internal static string Run(string executable, string arguments, int timeout = 60000)
         {
             var elapsed = Stopwatch.StartNew();
