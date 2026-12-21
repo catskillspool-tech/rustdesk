@@ -66,8 +66,9 @@ jobs:
           Invoke-WebRequest https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile engine.zip
           if ((Get-FileHash engine.zip -Algorithm SHA256).Hash -ine 'ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e') { throw 'Engine digest mismatch' }
           Expand-Archive engine.zip -DestinationPath engine
-          $flutterRoot = Split-Path (Split-Path (Get-Command flutter).Source)
-          Copy-Item engine/windows-x64-release/* "$flutterRoot/bin/cache/artifacts/engine/windows-x64-release/" -Recurse -Force
+          $flutterRoot = $env:FLUTTER_ROOT
+          if (-not (Test-Path engine/flutter_windows.dll)) { throw 'Pinned engine archive layout changed' }
+          Copy-Item engine/* "$flutterRoot/bin/cache/artifacts/engine/windows-x64-release/" -Recurse -Force
           git -C $flutterRoot apply "$env:GITHUB_WORKSPACE/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
           if ($LASTEXITCODE) { throw 'Pinned Flutter patch failed' }
       - name: Resolve pinned Flutter packages
