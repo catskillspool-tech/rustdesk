@@ -89,6 +89,18 @@ namespace DesktopRemote.Management
             return new Dictionary<string, bool> { { "registration_absent", registration }, { "service_absent", serviceAbsent }, { "executable_absent", !FilePresent(Product.Application) }, { "processes_absent", processAbsent } };
         }
         internal static bool Complete() { return Absence().Values.All(value => value); }
+        internal static void ValidateNativeProcesses()
+        {
+            foreach (var process in Process.GetProcessesByName("Desktop"))
+                using (process)
+                {
+                    try
+                    {
+                        if (!String.Equals(process.MainModule.FileName, Product.Application, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("target_changed");
+                    }
+                    catch (System.ComponentModel.Win32Exception) { throw new InvalidOperationException("target_changed"); }
+                }
+        }
         internal static void ValidateNativeService()
         {
             using (var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Desktop"))
@@ -180,6 +192,7 @@ namespace DesktopRemote.Management
                 throw new InvalidOperationException("An owner-authorized retry with a new request ID is required.");
             Native.SameBinding(enrollment);
             Services.ValidateNativeService();
+            Services.ValidateNativeProcesses();
             var id = Json.Text(job, "request_id");
             var claim = await portal.Post("/jobs/" + id + "/start", new { device_id = enrollment.DeviceId, installation_id = enrollment.InstallationId, installation_hash = enrollment.ExecutableHash }, enrollment.Credential);
             if (!Json.Flag(claim, "claimed") || Json.Text(claim, "request_id") != id || Json.Text(claim, "device_id") != enrollment.DeviceId)

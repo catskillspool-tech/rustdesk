@@ -84,6 +84,10 @@ namespace DesktopRemote.Management
                 Native.SameServer(enrollment, actual);
                 if (Json.Text(actual, "id") != enrollment.RustDeskId || Json.Flag(actual, "viewer_only")) throw new InvalidOperationException("The service identity does not match the locally approved ID.");
                 if (previousMode == "viewer" && Json.Text(actual, "approval_mode") != "click") throw new InvalidOperationException("The service did not retain the required local connection approval setting.");
+                using (var key = Registry.LocalMachine.OpenSubKey(Product.UninstallKey, true))
+                {
+                    key.SetValue("DisplayVersion", Native.Version()); key.SetValue("Version", Native.Version());
+                }
                 var reply = await portal.Post("/activate", new {
                     device_id = enrollment.DeviceId, installation_id = enrollment.InstallationId,
                     rustdesk_id = enrollment.RustDeskId, product = Product.Name, architecture = "x64", product_version = Native.Version(),

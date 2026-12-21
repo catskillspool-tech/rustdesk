@@ -34,6 +34,7 @@ namespace DesktopRemote.Management
                     if (Json.Text(binding, "application") == "Desktop") throw new InvalidOperationException("An existing managed Desktop needs a portal-approved migration. Its agent, identity and credentials have been left unchanged.");
                 }
                 if (Process.GetProcessesByName("DesktopManager").Any(process => process.SessionId != 0)) throw new InvalidOperationException("Close the Desktop management settings window before updating.");
+                Services.ValidateNativeProcesses();
                 using (var service = Services.Find("Desktop"))
                 {
                     if (service != null)
@@ -161,6 +162,13 @@ namespace DesktopRemote.Management
                         status.Text = "The client was installed, but management pairing was not confirmed. No successful portal enrollment is claimed. Existing authorized access was retained.";
                         return;
                     }
+                    using (var service = Services.Find(Product.Service))
+                        if (service == null || service.Status != System.ServiceProcess.ServiceControllerStatus.Running)
+                        {
+                            status.Text = "Portal pairing exists, but the management service is not running. The managed setup is incomplete; review its error before switching deployments.";
+                            return;
+                        }
+                    Native.SameBinding(enrollment);
                 }
                 status.Text = "Installation verified. Setup is closing.";
                 await Task.Delay(1000); busy = false; Close();
