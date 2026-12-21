@@ -8,6 +8,8 @@ fn main() {
             println!("cargo:rustc-cfg=desktop_branding");
             res.set_icon("../../flutter/windows/runner/resources/desktop_icon.ico")
                 .set("ProductName", "Desktop")
+                .set("CompanyName", "Desktop")
+                .set("OriginalFilename", "DesktopRemote-Setup-1.5.5.1.exe")
                 .set("FileDescription", "Desktop Remote Access Setup")
                 .set("ProductVersion", "1.5.5.1")
                 .set_version_info(winres::VersionInfo::PRODUCTVERSION, 0x0001_0005_0005_0001);
@@ -28,3 +30,4 @@ fn main() {
         }
     }
 }
+
