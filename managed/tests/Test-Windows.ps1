@@ -14,6 +14,27 @@ function Run-Checked([string]$File,[string]$Arguments,[int]$Timeout=240000) {
     if (-not $process.WaitForExit($Timeout)) { throw 'Test child timed out; no competing operation was started.' }
     if ($process.ExitCode -ne 0) { throw ('Test child failed with exit ' + $process.ExitCode) }
 }
+function Run-SystemTest([string]$Arguments) {
+    $taskName='DesktopDisposableMockRemoval'
+    $action=New-ScheduledTaskAction -Execute $tests -Argument $Arguments
+    $principal=New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+    $null=Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Force
+    try {
+        $started=Get-Date
+        Start-ScheduledTask -TaskName $taskName
+        $deadline=[DateTime]::UtcNow.AddMinutes(7)
+        do {
+            Start-Sleep -Seconds 1
+            $task=Get-ScheduledTask -TaskName $taskName
+            $info=Get-ScheduledTaskInfo -TaskName $taskName
+        } until(($info.LastRunTime -ge $started.AddSeconds(-2) -and $task.State -eq 'Ready') -or [DateTime]::UtcNow -ge $deadline)
+        if($task.State -ne 'Ready' -or $info.LastTaskResult -ne 0) {
+            $result=Join-Path $package 'LastVmResult.json'
+            if(Test-Path $result) { Get-Content $result }
+            throw ('SYSTEM lifecycle assertion failed or timed out, code '+$info.LastTaskResult)
+        }
+    } finally { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false }
+}
 # Block live traffic before either native application starts. Keep stock and
 # branded identities/configurations separate; no production devices are used.
 $config = "[options]`ncustom-rendezvous-server = '127.0.0.1'`nrelay-server = '127.0.0.1'`napi-server = ''`napprove-mode = 'click'`ndirect-server = 'Y'`nallow-auto-update = 'N'`n"
@@ -32,6 +53,17 @@ Invoke-WebRequest 'https://github.com/rustdesk/rustdesk/releases/download/1.5.5/
 if((Get-FileHash $stockSetup -Algorithm SHA256).Hash -ine '24102101febd3cecd44a31b015c36221bb21bd5369a580435252b43353888cd9') { throw 'Stock fixture hash mismatch.' }
 Run-Checked $stockSetup '--silent-install'
 $stockHash=(Get-FileHash $stock -Algorithm SHA256).Hash
+# The reviewed 1.5.5.1 needs a deliberate maintenance window. Its profiles and
+# real identity are checked by the new payload's canonical configuration audit.
+Run-Checked (Join-Path $package 'LegacySetup.exe') '--silent-install'
+Stop-Service Desktop -ErrorAction Stop
+foreach($process in @(Get-Process Desktop -ErrorAction SilentlyContinue)) { if($process.Path -ieq $app) { Stop-Process -Id $process.Id -Force } }
+Run-Checked $setup '--install-viewer --no-weekly --quiet'
+if((Get-Item $app).VersionInfo.ProductVersion -ne '1.5.5.2') { throw 'Legacy maintenance migration failed.' }
+Run-Checked $app '--uninstall'
+$deadline=[DateTime]::UtcNow.AddSeconds(90)
+while(((Test-Path $app) -or (Test-Path $component)) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 2 }
+if((Test-Path $app) -or (Test-Path $component)) { throw 'Legacy migration fixture cleanup incomplete.' }
 Run-Checked $setup '--install-viewer --no-weekly --quiet'
 if(-not(Test-Path $app) -or -not(Test-Path $component)) { throw 'Bundled installation incomplete.' }
 if((Get-Item $app).VersionInfo.ProductVersion -ne '1.5.5.2') { throw 'Installed PE version mismatch.' }
@@ -49,8 +81,12 @@ Run-Checked $tests '--vm-pair'
 Stop-Service DesktopRemoteManagement -ErrorAction Stop
 Run-Checked $setup '--install-viewer --no-weekly --quiet'
 Stop-Service DesktopRemoteManagement -ErrorAction Stop
-Run-Checked $tests '--vm-remove' 360000
-Run-Checked $tests '--vm-receipt'
+Stop-Service Desktop -ErrorAction Stop
+foreach($process in @(Get-Process Desktop -ErrorAction SilentlyContinue)) { if($process.Path -ieq $app) { Stop-Process -Id $process.Id -Force } }
+Run-Checked $setup '--rollback --quiet'
+Run-Checked $tests '--vm-binding'
+Run-SystemTest '--vm-remove'
+Run-SystemTest '--vm-receipt'
 $deadline=[DateTime]::UtcNow.AddSeconds(90)
 while((Test-Path $component) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 2 }
 if(Test-Path $app) { throw 'Native executable remained.' }
@@ -64,5 +100,5 @@ Run-Checked $app '--uninstall'
 $deadline=[DateTime]::UtcNow.AddSeconds(90)
 while(((Test-Path $app) -or (Test-Path $component)) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 2 }
 if((Test-Path $app) -or (Test-Path $component)) { throw 'Independent local uninstall incomplete.' }
-@{runner=$env:ImageOS; windows=[Environment]::OSVersion.VersionString; assertions='actual bundled viewer install, explicit mock pairing, binding after same-version update, exact-device native removal, lost receipt retry, stock coexistence, local uninstall'; portal='mock only; real two-account/browser/trash tests pending'; reboot='persisted reporter restart tested; actual OS reboot pending'} | ConvertTo-Json | Set-Content (Join-Path $package 'WindowsResults.json')
+@{runner=$env:ImageOS; windows=[Environment]::OSVersion.VersionString; assertions='reviewed 1.5.5.1 maintenance migration, bundled viewer install, visible native loopback approval and first video frame, active-session update deferral, explicit mock pairing, same-version update and rollback binding, exact-device native removal, lost receipt retry, stock coexistence, local uninstall'; portal='mock only; real two-account/browser/trash tests pending'; reboot='persisted reporter restart tested; actual OS reboot pending'} | ConvertTo-Json | Set-Content (Join-Path $package 'WindowsResults.json')
 Write-Output 'Disposable Windows lifecycle tests passed; production and real portal were not used.'

@@ -61,6 +61,12 @@ jobs:
           path: managed/native
           github-token: ${{ github.token }}
           run-id: ${{ steps.native.outputs.run }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: Desktop-Windows-review-1.5.5.1
+          path: managed/legacy
+          github-token: ${{ github.token }}
+          run-id: 50724093713
       - name: Check native provenance and compile complete installer
         shell: powershell
         env:
@@ -73,6 +79,8 @@ jobs:
           if($provenance.commit -ne $env:NATIVE_COMMIT -or $provenance.version -ne '1.5.5.2') { throw 'Wrong native provenance.' }
           if((Get-FileHash managed/native/DesktopPayload-Setup-1.5.5.2.exe -Algorithm SHA256).Hash -ine $provenance.sha256) { throw 'Native payload hash mismatch.' }
           ./managed/build.ps1 -NativePayload ./managed/native/DesktopPayload-Setup-1.5.5.2.exe
+          if((Get-FileHash managed/legacy/DesktopRemote-Setup-1.5.5.1.exe -Algorithm SHA256).Hash -ine '80b826c6ee7d1abbb2fd974af40f8fccf31d7b3f5e8269e1d3e141329adc67dd') { throw 'Reviewed legacy fixture hash mismatch.' }
+          Copy-Item managed/legacy/DesktopRemote-Setup-1.5.5.1.exe managed/bin/LegacySetup.exe
           ./managed/bin/ManagedTests.exe --pure
           if($LASTEXITCODE) { throw 'Managed contract tests failed.' }
           Copy-Item managed/native/NativeSource.json managed/bin/

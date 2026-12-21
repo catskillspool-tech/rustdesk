@@ -227,7 +227,11 @@ namespace DesktopRemote.Management
             }
             catch (Exception error)
             {
-                if (args.Contains("--service")) return 1;
+                if (args.Any(value => value == "--service" || value == "--finalize" || value == "--after-local-uninstall"))
+                {
+                    try { Storage.Save("cleanup-error.json", new { error_code = "management_or_cleanup_failed", at = DateTime.UtcNow.ToString("o") }); } catch (Exception) { }
+                    return 1;
+                }
                 MessageBox.Show(error.Message, "Desktop management", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }

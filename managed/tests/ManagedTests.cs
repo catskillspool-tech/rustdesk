@@ -19,9 +19,11 @@ namespace DesktopRemote.Management
         internal int Results;
         internal int Acks;
         internal bool Cancel = false;
+        internal bool Offline = false;
         internal readonly string Receipt = Guid.NewGuid().ToString();
         public Task<Dictionary<string, object>> Post(string path, object body, string credential = null, bool receipt = false)
         {
+            if (Offline) throw new System.Net.Http.HttpRequestException("Simulated offline transport.");
             var value = Json.Decode(Json.Encode(body));
             Dictionary<string, object> reply;
             if (path == "/authorizations") reply = new Dictionary<string, object> { {"authorization_id","dummy-authorization"},{"device_code",new string('d',48)},{"user_code","DEMO-1234"},{"verification_uri",Product.Portal+"/desktop/device"},{"expires_in",300},{"interval",5} };
@@ -30,7 +32,7 @@ namespace DesktopRemote.Management
             else if (path == "/activate") reply = new Dictionary<string, object> { {"activated",true},{"device_id","dummy-device-a"},{"account_id",Account},{"site_id","dummy-site"},{"rustdesk_id",Json.Text(value,"rustdesk_id")} };
             else if (path == "/check-in") reply = new Dictionary<string, object>{{"job",Job}};
             else if (path.EndsWith("/start")) { Starts++; reply = new Dictionary<string,object>{{"claimed",!Cancel},{"request_id",Job["request_id"]},{"device_id","dummy-device-a"}}; }
-            else if (path.EndsWith("/result")) { Results++; reply = new Dictionary<string,object>{{"request_id",Job["request_id"]},{"receipt_id",Receipt},{"receipt_credential",new string('r',48)}}; }
+            else if (path.EndsWith("/result")) { Results++; reply = new Dictionary<string,object>{{"request_id",Json.Text(value,"request_id")},{"receipt_id",Receipt},{"receipt_credential",new string('r',48)}}; }
             else if (path.EndsWith("/ack")) { Acks++; if (!receipt || credential != new string('r',48)) throw new Exception("Receipt credential scope failed."); if (LoseReceipt) throw new System.Net.Http.HttpRequestException("Simulated lost response."); reply = new Dictionary<string,object>{{"acknowledged",true},{"request_id",Job["request_id"]}}; }
             else throw new Exception("Unexpected mock API route.");
             return Task.FromResult(reply);
@@ -122,6 +124,7 @@ namespace DesktopRemote.Management
         private static async Task RemoveVm(bool retryReceipt)
         {
             DisposableOnly();
+            Assert(System.Security.Principal.WindowsIdentity.GetCurrent().User.IsWellKnown(System.Security.Principal.WellKnownSidType.LocalSystemSid),"removal reporter runs as Windows SYSTEM");
             var enrollment=Storage.Enrollment();
             var portal=new MockPortal {Job=Job(enrollment),LoseReceipt=!retryReceipt};
             var agent=new Agent(portal);
@@ -130,6 +133,18 @@ namespace DesktopRemote.Management
                 Assert(removal.Phase=="verified_removed" && !removal.Acknowledged,"verified removal persisted across reporter restart");
                 await agent.Tick(); Assert(portal.Starts==0 && portal.Results==0 && portal.Acks==1,"lost receipt retries acknowledgment without another uninstall"); return;
             }
+            portal.Offline=true;
+            try { await agent.Tick(); throw new Exception("Offline transport unexpectedly succeeded."); } catch(System.Net.Http.HttpRequestException) { }
+            Assert(portal.Starts==0 && File.Exists(Product.Application),"offline transport cannot start a queued uninstall");
+            portal.Offline=false; portal.Job=null;
+            var restart=new Removal {RequestId=Guid.NewGuid().ToString(),DeviceId=enrollment.DeviceId,Phase="restart_required",ExitCode=3010,Boot=Services.Boot(),Started=DateTime.UtcNow};
+            Storage.Save("removal.dpapi",restart,true); await agent.Tick();
+            Assert(Storage.Read<Removal>("removal.dpapi",true).Phase=="restart_required" && portal.Starts==0,"mock restart-required state persists without another uninstall");
+            restart.Boot="dummy-prior-boot"; Storage.Save("removal.dpapi",restart,true); await agent.Tick();
+            Assert(Storage.Read<Removal>("removal.dpapi",true).Phase=="failed" && File.Exists(Product.Application),"mock post-restart verification failure stays failed");
+            var starts=portal.Starts; await agent.Tick();
+            Assert(portal.Starts==starts,"failed removal is reported without an automatic relaunch");
+            portal.Job=Job(enrollment);
             var boundJob=new Dictionary<string,object>(portal.Job); boundJob["account_id"]="dummy-owner-b"; portal.Job=boundJob;
             await Refuses(()=>agent.Tick(),"different account cannot start real native removal");
             Assert(portal.Starts==0 && File.Exists(Product.Application),"wrong target leaves native installation intact");
@@ -158,10 +173,17 @@ namespace DesktopRemote.Management
                 else if(args.SequenceEqual(new[]{"--vm-remove"})) RemoveVm(false).GetAwaiter().GetResult();
                 else if(args.SequenceEqual(new[]{"--vm-receipt"})) RemoveVm(true).GetAwaiter().GetResult();
                 else if(args.SequenceEqual(new[]{"--screenshots"})) Screenshots();
+                else if(args.SequenceEqual(new[]{"--vm-binding"})) { DisposableOnly(); Native.SameBinding(Storage.Enrollment()); Services.ValidateNativeService(); Assert(true,"paired identity and removal binding retained after maintenance rollback"); }
                 else throw new Exception("Unknown test mode.");
-                Console.WriteLine("Passed "+count+" assertions. Real portal behavior remains pending."); return 0;
+                Console.WriteLine("Passed "+count+" assertions. Real portal behavior remains pending.");
+                if(args[0].StartsWith("--vm-")) File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"LastVmResult.json"),Json.Encode(new {mode=args[0],passed=true,assertions=count}));
+                return 0;
             }
-            catch(Exception error) { Console.Error.WriteLine(error.Message); return 1; }
+            catch(Exception error) {
+                Console.Error.WriteLine(error.Message);
+                if(args.Length==1 && args[0].StartsWith("--vm-")) File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"LastVmResult.json"),Json.Encode(new {mode=args[0],passed=false,error=error.Message}));
+                return 1;
+            }
         }
     }
 }

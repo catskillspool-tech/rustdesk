@@ -121,6 +121,11 @@ namespace DesktopRemote.Management
             panel.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(620, 0), Text = "Add this computer requires approval in " + Product.Portal + " and a separate local approval showing the organization, account, site and permissions. No password or reusable enrollment secret is included in this EXE." });
             panel.Controls.Add(install); panel.Controls.Add(rollback); panel.Controls.Add(status); Controls.Add(panel);
             var enrollment = Storage.Enrollment();
+            if (enrollment == null && File.Exists(Product.Application))
+            {
+                viewer.Text = "Update existing Desktop — retain its existing native access settings";
+                status.Text = "This installation is not portal-paired. Existing native incoming/authentication settings are retained; updating does not authorize a new portal account.";
+            }
             if (enrollment != null && enrollment.Activated)
             {
                 viewer.Text = "Update this paired Desktop — preserve identity and authorized access";

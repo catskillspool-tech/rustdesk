@@ -106,7 +106,7 @@ namespace DesktopRemote.Management
             // files for administrator review; never delete a user profile.
             foreach (var name in new[] { "DesktopManager.exe", "DesktopPayload.exe", "LICENSE-Desktop.txt" }) DeleteOrDefer(Path.Combine(Product.ComponentDirectory, name));
             if (Directory.Exists(Transaction.DirectoryPath)) Transaction.DeleteBackup(Transaction.DirectoryPath);
-            foreach (var name in new[] { "enrollment.dpapi", "removal.dpapi", "installation.json", "preferences.json", "last-error.json", "last-update.json", "finalization.json", "upgrade.json", "operation.lock", "setup-error.json" })
+            foreach (var name in new[] { "enrollment.dpapi", "removal.dpapi", "installation.json", "preferences.json", "last-error.json", "last-update.json", "finalization.json", "upgrade.json", "operation.lock", "setup-error.json", "cleanup-error.json" })
             {
                 var path = Path.Combine(Product.DataDirectory, name);
                 if (File.Exists(path)) File.Delete(path);
