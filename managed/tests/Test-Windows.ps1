@@ -10,9 +10,13 @@ $component = Join-Path $env:ProgramFiles 'DesktopRemoteManagement\DesktopManager
 $state = Join-Path $env:ProgramData 'DesktopRemoteManagement'
 if ((Test-Path $app) -or (Test-Path $stock) -or (Test-Path $component) -or (Test-Path $state)) { throw 'Use a clean VM.' }
 function Run-Checked([string]$File,[string]$Arguments,[int]$Timeout=240000) {
+    Write-Output ('Running '+[IO.Path]::GetFileName($File)+' '+$Arguments)
     $process = Start-Process -FilePath $File -ArgumentList $Arguments -PassThru -WindowStyle Hidden
     if (-not $process.WaitForExit($Timeout)) { throw 'Test child timed out; no competing operation was started.' }
-    if ($process.ExitCode -ne 0) { throw ('Test child failed with exit ' + $process.ExitCode) }
+    if ($process.ExitCode -ne 0) {
+        foreach($diagnostic in @((Join-Path $state 'setup-error.json'),(Join-Path $package 'LastVmResult.json'))) { if(Test-Path $diagnostic) {Get-Content $diagnostic} }
+        throw ('Test child '+[IO.Path]::GetFileName($File)+' failed with exit ' + $process.ExitCode)
+    }
 }
 function Uninstall-Native {
     $process=Start-Process -FilePath $app -ArgumentList '--uninstall' -PassThru -WindowStyle Hidden
