@@ -11,6 +11,7 @@ namespace DesktopRemote.Management
         internal string State = "approved";
         internal string Account = "dummy-owner-a";
         internal bool ChangedServer;
+        internal bool StatusOnly = false;
         internal int CompleteCalls;
         internal Dictionary<string, object> Server;
         internal Dictionary<string, object> Job = null;
@@ -28,7 +29,7 @@ namespace DesktopRemote.Management
             var value = Json.Decode(Json.Encode(body));
             Dictionary<string, object> reply;
             if (path == "/authorizations") reply = new Dictionary<string, object> { {"authorization_id","dummy-authorization"},{"device_code",new string('d',48)},{"user_code","DEMO-1234"},{"verification_uri",Product.Portal+"/desktop/device"},{"expires_in",300},{"interval",5} };
-            else if (path == "/authorizations/poll") reply = new Dictionary<string, object> { {"state",State},{"approval_id","dummy-approval"},{"account_id",Account},{"account_name","Dummy Owner A"},{"organization_id","dummy-org"},{"organization_name","Demonstration Organization"},{"site_id","dummy-site"},{"site_name","Test VM"},{"permissions",new[]{"status","native_connect","uninstall","updates"}},{"server_identity",ChangedServer ? new Dictionary<string,object>{{"id_server","wrong"}} : Server} };
+            else if (path == "/authorizations/poll") reply = new Dictionary<string, object> { {"state",State},{"approval_id","dummy-approval"},{"account_id",Account},{"account_name","Dummy Owner A"},{"organization_id","dummy-org"},{"organization_name","Demonstration Organization"},{"site_id","dummy-site"},{"site_name","Test VM"},{"permissions",StatusOnly ? new[]{"status"} : new[]{"status","native_connect","uninstall","updates"}},{"server_identity",ChangedServer ? new Dictionary<string,object>{{"id_server","wrong"}} : Server} };
             else if (path == "/authorizations/complete") { CompleteCalls++; reply = new Dictionary<string, object> { {"approval_id","dummy-approval"},{"account_id",Account},{"organization_id","dummy-org"},{"site_id","dummy-site"},{"device_id","dummy-device-a"},{"credential_id","dummy-credential"},{"device_credential",new string('t',48)} }; }
             else if (path == "/activate") reply = new Dictionary<string, object> { {"activated",true},{"device_id","dummy-device-a"},{"account_id",Account},{"site_id","dummy-site"},{"rustdesk_id",Json.Text(value,"rustdesk_id")} };
             else if (path == "/check-in") reply = new Dictionary<string, object>{{"job",Job}};
@@ -73,6 +74,8 @@ namespace DesktopRemote.Management
             }
             var changed = new Pairing(new MockPortal {ChangedServer=true,Server=portal.Server}); await changed.Begin(native,"dummy-installation");
             await Refuses(async ()=>{await changed.Poll();},"different server approval refused");
+            var statusOnly = new Pairing(new MockPortal {StatusOnly=true,Server=portal.Server}); await statusOnly.Begin(native,"dummy-installation");
+            await Refuses(async ()=>{await statusOnly.Poll();},"status-only approval cannot enable incoming access");
             var bound = new Enrollment { DeviceId="dummy-device-a",InstallationId="dummy-installation",AccountId="dummy-owner-a",OrganizationId="dummy-org",SiteId="dummy-site",ProductVersion="1.5.5.2",ExecutableHash="dummyhash",RustDeskId="123456789",Permissions=new[]{"status","uninstall"} };
             var job = Job(bound); Agent.ValidateJob(bound,job); Assert(true,"exact bound uninstall request accepted");
             foreach(var field in new[]{"account_id","site_id","device_id","installation_hash","product_version","rustdesk_id"}) {

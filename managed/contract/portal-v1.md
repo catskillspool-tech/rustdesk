@@ -49,8 +49,11 @@ are relative to `/api/desktop/managed/v1`.
    silently move another account's device. A failure leaves a visible local
    error and must not claim enrollment.
 
-Minimum permissions: `status`, `native_connect`, `browser_connect`, `updates`,
-`uninstall`, and optional `wake`. No arbitrary commands or unattended password
+Supported permissions: `status`, `native_connect`, `browser_connect`, `updates`,
+`uninstall`, and optional `wake`. This incoming-client flow requires `status`
+and at least one connection permission; a status-only grant must not enable
+incoming access and is refused. Other permissions are separately granted.
+No arbitrary commands or unattended password
 distribution are supported. Fresh incoming connections require the normal
 local connection approval. Preserve separately approved existing authentication
 settings on an explicitly reviewed upgrade.
