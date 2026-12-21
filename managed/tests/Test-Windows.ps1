@@ -14,6 +14,12 @@ function Run-Checked([string]$File,[string]$Arguments,[int]$Timeout=240000) {
     if (-not $process.WaitForExit($Timeout)) { throw 'Test child timed out; no competing operation was started.' }
     if ($process.ExitCode -ne 0) { throw ('Test child failed with exit ' + $process.ExitCode) }
 }
+function Uninstall-Native {
+    $process=Start-Process -FilePath $app -ArgumentList '--uninstall' -PassThru -WindowStyle Hidden
+    if(-not $process.WaitForExit(120000)) { throw 'Local uninstaller launcher timed out.' }
+    # Native removal can terminate its own EXE launcher. The checks below,
+    # rather than that launcher's exit code, establish actual removal.
+}
 function Run-SystemTest([string]$Arguments) {
     $taskName='DesktopDisposableMockRemoval'
     $action=New-ScheduledTaskAction -Execute $tests -Argument $Arguments
@@ -60,7 +66,7 @@ Stop-Service Desktop -ErrorAction Stop
 foreach($process in @(Get-Process Desktop -ErrorAction SilentlyContinue)) { if($process.Path -ieq $app) { Stop-Process -Id $process.Id -Force } }
 Run-Checked $setup '--install-viewer --no-weekly --quiet'
 if((Get-Item $app).VersionInfo.ProductVersion -ne '1.5.5.2') { throw 'Legacy maintenance migration failed.' }
-Run-Checked $app '--uninstall'
+Uninstall-Native
 $deadline=[DateTime]::UtcNow.AddSeconds(90)
 while(((Test-Path $app) -or (Test-Path $component)) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 2 }
 if((Test-Path $app) -or (Test-Path $component)) { throw 'Legacy migration fixture cleanup incomplete.' }
@@ -96,7 +102,7 @@ if(Test-Path $component) { throw 'Independent reporter cleanup incomplete.' }
 if((Get-FileHash $stock -Algorithm SHA256).Hash -cne $stockHash -or (Get-Service RustDesk).Status -ne 'Running') { throw 'Unrelated stock installation changed.' }
 # Verify standalone Windows uninstall without any portal credential/connection.
 Run-Checked $setup '--install-viewer --no-weekly --quiet'
-Run-Checked $app '--uninstall'
+Uninstall-Native
 $deadline=[DateTime]::UtcNow.AddSeconds(90)
 while(((Test-Path $app) -or (Test-Path $component)) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 2 }
 if((Test-Path $app) -or (Test-Path $component)) { throw 'Independent local uninstall incomplete.' }

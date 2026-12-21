@@ -123,6 +123,7 @@ namespace DesktopRemote.Management
             var lastError = Storage.Read<Dictionary<string, object>>("last-error.json");
             var reply = await portal.Post("/check-in", new {
                 device_id = enrollment.DeviceId, installation_id = enrollment.InstallationId, product = Product.Name, architecture = "x64",
+                computer_name = Environment.MachineName,
                 product_version = native == null ? enrollment.ProductVersion : Json.Text(native, "product_version"), management_protocol = 2,
                 rustdesk_id = native == null ? null : Json.Text(native, "id"), id_verified = native != null,
                 rendezvous_key_confirmed = native != null && Json.Flag(native, "server_key_confirmed"),

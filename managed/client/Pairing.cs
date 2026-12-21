@@ -22,6 +22,8 @@ namespace DesktopRemote.Management
         internal int Interval { get; private set; }
         internal string State { get; private set; }
         internal Dictionary<string, object> Approval { get { return approval; } }
+        internal string NativeId { get { return native == null ? "" : Json.Text(native, "id"); } }
+        internal string ProductVersion { get { return native == null ? "" : Json.Text(native, "product_version"); } }
 
         internal Pairing(IPortal transport) { portal = transport; State = "new"; }
 
@@ -35,6 +37,7 @@ namespace DesktopRemote.Management
             var reply = await portal.Post("/authorizations", new {
                 product = Product.Name, architecture = "x64", product_version = Json.Text(native, "product_version"),
                 management_protocol = 2, installation_id = installationId, device_nonce = nonce,
+                computer_name = Environment.MachineName,
                 rustdesk_id = Json.Text(native, "id"), server_identity = Json.Object(native, "server_identity")
             });
             authorizationId = Required(reply, "authorization_id");

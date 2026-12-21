@@ -181,7 +181,7 @@ namespace DesktopRemote.Management
                 if (state == "approved")
                 {
                     var value = pairing.Approval;
-                    details.Text = "Destination: " + Product.Portal + "\r\nOrganization: " + Display(Json.Text(value, "organization_name")) + "\r\nRequesting account: " + Display(Json.Text(value, "account_name")) + "\r\nSite: " + Display(Json.Text(value, "site_name")) + "\r\nRequested permissions: " + Json.Encode(value["permissions"]) + "\r\n\r\nIncoming connections still require the native local approval prompt. No unattended password is shared.";
+                    details.Text = "Destination: " + Product.Portal + "\r\nComputer: " + Environment.MachineName + "\r\nNative ID: " + pairing.NativeId + "\r\nProductVersion: " + pairing.ProductVersion + "\r\nOrganization: " + Display(Json.Text(value, "organization_name")) + "\r\nRequesting account: " + Display(Json.Text(value, "account_name")) + "\r\nSite: " + Display(Json.Text(value, "site_name")) + "\r\nRequested permissions: " + Json.Encode(value["permissions"]) + "\r\n\r\nIncoming connections still require the native local approval prompt. No unattended password is shared.";
                     status.Text = "Review the account, organization, site and permissions, then approve locally.";
                     approve.Enabled = consent.Checked;
                 }

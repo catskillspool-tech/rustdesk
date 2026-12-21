@@ -22,6 +22,7 @@ are relative to `/api/desktop/managed/v1`.
 1. `POST /authorizations` creates a ten-minute-or-shorter authorization. Input:
    `product`, `architecture`, `product_version`, `management_protocol:2`,
    `installation_id`, `device_nonce`, `rustdesk_id`, `server_identity`.
+   `computer_name` is a display hint, never proof of identity or account ownership.
    Return `authorization_id`, a high-entropy secret `device_code`, a separately
    rate-limited display-only `user_code`, `verification_uri`, `expires_in`, and
    `interval`. No address-book row is verified yet.
@@ -69,6 +70,8 @@ management protocol 2, capabilities actually supported, and installation hash.
 Use the server's receipt time for last_seen/online status. Keep notes, edit,
 copy ID and reconnect attached to the same row across updates. A manually
 entered ID is never promoted to verified by a UI action.
+Use the reported `computer_name` as an initial display label, preserving any
+operator-edited name and notes on later check-ins and upgrades.
 The service checks in every three minutes while running, retrying after offline
 failures. Choose and document an online grace interval appropriate to that
 cadence (for example eight minutes); do not reuse a shorter legacy agent timeout.
