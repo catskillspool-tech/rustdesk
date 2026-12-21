@@ -8,7 +8,7 @@ using System;
 using System.Runtime.InteropServices;
 public static class DisposableApprovalPointer {
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left,Top,Right,Bottom; }
-    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr handle,out Rect rect);
+    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr handle,int attribute,out Rect rect,int bytes);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr handle);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
@@ -38,7 +38,7 @@ do {
         # layouts, titles or executable paths rather than guessing coordinates.
         if(-not $accepted -and $process.MainWindowTitle -match '^\d+ - RustDesk$') {
             $rect=New-Object DisposableApprovalPointer+Rect
-            if([DisposableApprovalPointer]::GetWindowRect($process.MainWindowHandle,[ref]$rect) -and ($rect.Right-$rect.Left) -eq 285 -and ($rect.Bottom-$rect.Top) -eq 482) {
+            if([DisposableApprovalPointer]::DwmGetWindowAttribute($process.MainWindowHandle,9,[ref]$rect,16) -eq 0 -and ($rect.Right-$rect.Left) -eq 285 -and ($rect.Bottom-$rect.Top) -eq 482) {
                 $null=[DisposableApprovalPointer]::SetForegroundWindow($process.MainWindowHandle)
                 $null=[DisposableApprovalPointer]::SetCursorPos($rect.Left+75,$rect.Bottom-31)
                 [DisposableApprovalPointer]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
