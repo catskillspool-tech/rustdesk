@@ -86,6 +86,15 @@ namespace DesktopRemote.Management
             {
                 var path = Path.Combine(Product.ComponentDirectory, name);
                 if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new InvalidOperationException("A component target is a link; installation stopped.");
+                if (File.Exists(path))
+                {
+                    var fileSecurity = File.GetAccessControl(path);
+                    var fileOwner = fileSecurity.GetOwner(typeof(SecurityIdentifier));
+                    if (!fileOwner.Equals(administrators) && !fileOwner.Equals(system)) throw new InvalidOperationException("The existing component file owner needs administrator review.");
+                    foreach (FileSystemAccessRule rule in fileSecurity.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+                        if (rule.AccessControlType == AccessControlType.Allow && !rule.IdentityReference.Equals(administrators) && !rule.IdentityReference.Equals(system) && (rule.FileSystemRights & writes) != 0)
+                            throw new InvalidOperationException("An existing component file permits untrusted writes; installation stopped.");
+                }
             }
         }
     }

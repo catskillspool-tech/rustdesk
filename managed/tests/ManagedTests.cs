@@ -86,6 +86,23 @@ namespace DesktopRemote.Management
         {
             if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" || Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted") throw new InvalidOperationException("Windows lifecycle tests require a disposable GitHub-hosted runner.");
         }
+        private static void Screenshots()
+        {
+            DisposableOnly();
+            System.Windows.Forms.Application.EnableVisualStyles();
+            var output=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"screenshots"); Directory.CreateDirectory(output);
+            using(var window=new SetupWindow()) {
+                window.Show(); System.Windows.Forms.Application.DoEvents();
+                using(var bitmap=new System.Drawing.Bitmap(window.Width,window.Height)) { window.DrawToBitmap(bitmap,new System.Drawing.Rectangle(0,0,window.Width,window.Height)); bitmap.Save(Path.Combine(output,"setup-choices.png")); }
+                window.Close();
+            }
+            var native=NativeDummy(); var portal=new MockPortal {Server=Json.Object(native,"server_identity")};
+            using(var window=new ManagementWindow(portal)) {
+                window.Show(); System.Windows.Forms.Application.DoEvents();
+                using(var bitmap=new System.Drawing.Bitmap(window.Width,window.Height)) { window.DrawToBitmap(bitmap,new System.Drawing.Rectangle(0,0,window.Width,window.Height)); bitmap.Save(Path.Combine(output,"local-pairing.png")); }
+                window.Close();
+            }
+        }
         private static async Task PairVm()
         {
             DisposableOnly();
@@ -138,6 +155,7 @@ namespace DesktopRemote.Management
                 else if(args.SequenceEqual(new[]{"--vm-pair"})) PairVm().GetAwaiter().GetResult();
                 else if(args.SequenceEqual(new[]{"--vm-remove"})) RemoveVm(false).GetAwaiter().GetResult();
                 else if(args.SequenceEqual(new[]{"--vm-receipt"})) RemoveVm(true).GetAwaiter().GetResult();
+                else if(args.SequenceEqual(new[]{"--screenshots"})) Screenshots();
                 else throw new Exception("Unknown test mode.");
                 Console.WriteLine("Passed "+count+" assertions. Real portal behavior remains pending."); return 0;
             }

@@ -88,7 +88,7 @@ namespace DesktopRemote.Management
                 if (!String.IsNullOrEmpty(credential)) request.Headers.Authorization = new AuthenticationHeaderValue(receipt ? "Receipt" : "Bearer", credential);
                 using (var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead))
                 {
-                    if ((int)response.StatusCode == 404) throw new InvalidOperationException("The managed preview endpoint is not available. This PC has not been paired.");
+                    if ((int)response.StatusCode == 404) throw new InvalidOperationException("The managed preview endpoint is unavailable; this request was not confirmed.");
                     if (!response.IsSuccessStatusCode) throw new InvalidOperationException("Portal request was refused (HTTP " + (int)response.StatusCode + ").");
                     if (response.Content.Headers.ContentLength > 131072) throw new InvalidOperationException("Response exceeds the allowed size.");
                     using (var input = await response.Content.ReadAsStreamAsync())

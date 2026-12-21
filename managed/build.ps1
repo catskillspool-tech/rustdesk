@@ -21,6 +21,7 @@ using System.Reflection;
 [assembly: AssemblyCompany("Desktop project")]
 [assembly: AssemblyVersion("$Version")]
 [assembly: AssemblyFileVersion("$Version")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 namespace DesktopRemote.Management { internal static class BuildInfo { internal const string Version = "$Version"; internal const string NativePayloadHash = "$hash"; } }
 "@ | Set-Content -LiteralPath (Join-Path $obj 'BuildInfo.cs') -Encoding UTF8
 @'
@@ -41,7 +42,7 @@ $resources = @(('/resource:' + $payload + ',DesktopPayload'),('/resource:' + $ma
 & $csc @common /target:winexe /main:DesktopRemote.Management.SetupProgram ('/out:' + $setup) @resources @sources
 if ($LASTEXITCODE) { throw 'Setup compilation failed.' }
 $test = Join-Path $output 'ManagedTests.exe'
-& $csc @common /target:exe /main:DesktopRemote.Management.ManagedTests ('/out:' + $test) @sources (Join-Path $PSScriptRoot 'tests\ManagedTests.cs')
+& $csc @common /target:exe /main:DesktopRemote.Management.ManagedTests ('/out:' + $test) @resources @sources (Join-Path $PSScriptRoot 'tests\ManagedTests.cs')
 if ($LASTEXITCODE) { throw 'Test compilation failed.' }
 foreach ($file in @($manager,$setup)) {
     $metadata = (Get-Item -LiteralPath $file).VersionInfo

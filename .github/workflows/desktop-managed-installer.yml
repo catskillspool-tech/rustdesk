@@ -86,7 +86,9 @@ jobs:
         if: success()
         with:
           name: Desktop-managed-results-${{ matrix.os }}
-          path: managed/bin/WindowsResults.json
+          path: |
+            managed/bin/WindowsResults.json
+            managed/bin/screenshots/
   verified:
     needs: [package, windows]
     runs-on: ubuntu-24.04

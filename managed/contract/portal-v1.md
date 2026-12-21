@@ -4,6 +4,13 @@ Status: proposed interface, not a claim that production implements it. Keep the
 existing stock deployment and removal protocol 2 in service. New clients must
 not advertise pairing or removal capability until activation succeeds.
 
+This review targets `https://preview.bungalowportal.com/desktop`. The maintainer
+identified portal revision `02942ea698c4f6e11a783e0e73af718501a3ddd5`, which is
+not pushed to GitHub. Its implementation has not been inspected. Mocks below
+are a proposed adapter contract, not verification of that revision. Review its
+`remote_desktop.py`, `RemoteDesktopApp.jsx`, `remoteRemoval.json` and
+`removalStatus.js` together before enabling actual pairing/removal.
+
 The configured HTTPS portal origin is approved at build time. Requests never
 follow redirects. Device credentials, device codes and receipt credentials go
 only in HTTPS request bodies or Authorization headers, never URLs or logs.
@@ -62,6 +69,13 @@ management protocol 2, capabilities actually supported, and installation hash.
 Use the server's receipt time for last_seen/online status. Keep notes, edit,
 copy ID and reconnect attached to the same row across updates. A manually
 entered ID is never promoted to verified by a UI action.
+`id_verified` means the paired native executable reported its own ID; it does
+not imply that rendezvous is reachable. Display `rendezvous_key_confirmed`
+separately from agent heartbeat, and do not claim remote connection readiness
+merely because a management HTTP check-in arrived.
+Check-in also carries `last_management_error` with a sanitized error code,
+request ID and occurrence time. Wrong targets/preflight failures must remain
+visible and require explicit correction; do not turn these into success.
 
 Authorize every Connect, browser, wake and uninstall request against the
 authenticated operator and the target's account/site permissions. Keep Connect
@@ -84,6 +98,9 @@ Only after a successful claim may the agent persist `in_progress` and invoke
 its own registered native uninstaller. The server must reject wrong targets,
 stale requests, replay and cancellation races. Offline jobs stay queued;
 authenticated owners can cancel only before a claim. Never send shell text.
+An identical claim by the same bound credential is idempotent after a lost
+response. The client persists its removal state before launching anything and
+never reruns that launch after the persisted state exists.
 
 `POST /jobs/{request_id}/result` reports `in_progress`, `restart_required`,
 `failed`, or `verified_removed`, a sanitized error code, optional numeric exit

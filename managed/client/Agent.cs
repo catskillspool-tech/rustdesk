@@ -116,11 +116,14 @@ namespace DesktopRemote.Management
             catch (Exception) { error = "target_changed"; }
             var update = Storage.Read<Dictionary<string, object>>("last-update.json");
             var preferences = Storage.Read<Preferences>("preferences.json");
+            var lastError = Storage.Read<Dictionary<string, object>>("last-error.json");
             var reply = await portal.Post("/check-in", new {
                 device_id = enrollment.DeviceId, installation_id = enrollment.InstallationId, product = Product.Name, architecture = "x64",
                 product_version = native == null ? enrollment.ProductVersion : Json.Text(native, "product_version"), management_protocol = 2,
                 rustdesk_id = native == null ? null : Json.Text(native, "id"), id_verified = native != null,
+                rendezvous_key_confirmed = native != null && Json.Flag(native, "server_key_confirmed"),
                 installation_hash = enrollment.ExecutableHash, error_code = error,
+                last_management_error = lastError,
                 update_state = update == null ? "not_checked" : Json.Text(update, "status"),
                 available_version = update == null ? "" : Json.Text(update, "available_version"),
                 last_update_check_at = preferences == null || preferences.LastUpdateAttempt == DateTime.MinValue ? null : preferences.LastUpdateAttempt.ToUniversalTime().ToString("o"),
@@ -153,7 +156,15 @@ namespace DesktopRemote.Management
 
         private async Task StartRemoval(Enrollment enrollment, Dictionary<string, object> job)
         {
-            using (Storage.LeaseOperation()) await StartRemovalWithLease(enrollment, job);
+            try { using (Storage.LeaseOperation()) await StartRemovalWithLease(enrollment, job); }
+            catch (InvalidOperationException error)
+            {
+                var known = new[] { "unsupported_or_expired_request", "wrong_target_or_permission", "target_changed", "device_id_changed" };
+                var code = known.Contains(error.Message) ? error.Message : "removal_preflight_or_verification_failed";
+                Guid id;
+                Storage.Save("last-error.json", new { error_code = code, request_id = Guid.TryParse(Json.Text(job, "request_id"), out id) ? id.ToString() : null, at = DateTime.UtcNow.ToString("o") });
+                throw;
+            }
         }
 
         private async Task StartRemovalWithLease(Enrollment enrollment, Dictionary<string, object> job)
@@ -240,7 +251,8 @@ namespace DesktopRemote.Management
                     while (!stop.WaitOne(0))
                     {
                         try { await agent.Tick(); }
-                        catch (Exception) { Storage.Save("last-error.json", new { error_code = "management_check_failed", at = DateTime.UtcNow.ToString("o") }); }
+                        catch (InvalidOperationException) { /* A sanitized preflight result is retained for the next check-in. */ }
+                        catch (Exception) { Storage.Save("last-error.json", new { error_code = "management_transport_or_storage_failed", at = DateTime.UtcNow.ToString("o") }); }
                         try { WeeklyUpdates.Check(); }
                         catch (Exception) { Storage.Save("last-update.json", new { status = "failed", message = "The weekly check failed. The installed version was retained." }); }
                         if (stop.WaitOne(TimeSpan.FromMinutes(3))) break;

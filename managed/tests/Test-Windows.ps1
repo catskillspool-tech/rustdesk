@@ -42,6 +42,7 @@ foreach($shortcut in @("$env:PUBLIC\Desktop\Desktop.lnk","$env:ProgramData\Micro
 if((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run').'Desktop Tray' -cne ('"'+$app+'" --tray')) { throw 'Visible tray startup missing.' }
 if(-not(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Desktop').UninstallString) { throw 'Windows uninstall missing.' }
 Run-Checked $tests '--pure'
+Run-Checked $tests '--screenshots'
 Run-Checked $tests '--vm-pair'
 # Stop the network transport service while the in-process mock owns check-ins.
 Stop-Service DesktopRemoteManagement -ErrorAction Stop

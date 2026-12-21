@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Management;
 using System.ServiceProcess;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -15,15 +16,37 @@ namespace DesktopRemote.Management
     {
         internal static void RequireIdle()
         {
+            // A service's connection count cannot prove another user's viewer
+            // window is idle. Require all interactive Desktop windows closed;
+            // only the fixed background roles may remain during an upgrade.
+            using (var query = new ManagementObjectSearcher("SELECT ExecutablePath, CommandLine FROM Win32_Process WHERE Name='Desktop.exe'"))
+            using (var processes = query.Get())
+                foreach (ManagementObject process in processes)
+                {
+                    var path = process["ExecutablePath"] as string;
+                    var command = process["CommandLine"] as string;
+                    if (!String.Equals(path, Product.Application, StringComparison.OrdinalIgnoreCase) || command == null)
+                        throw new InvalidOperationException("Desktop process identity is unknown; the operation was deferred.");
+                    var allowed = new[] { "--tray", "--server", "--service" }.Any(role =>
+                        command.Equals("\"" + Product.Application + "\" " + role, StringComparison.OrdinalIgnoreCase) ||
+                        command.Equals(Product.Application + " " + role, StringComparison.OrdinalIgnoreCase));
+                    if (!allowed) throw new InvalidOperationException("Close all Desktop windows and sessions before installing or activating management. No working connection was stopped.");
+                }
             var status = Native.Status();
             object idle;
             if (status.TryGetValue("idle", out idle) && idle is bool && (bool)idle) return;
+            if (Json.Flag(status, "viewer_only")) return;
             if (Process.GetProcessesByName("Desktop").Length == 0) return;
             throw new InvalidOperationException("Desktop has active sessions or its session state is unknown. Close its sessions before continuing. No working connection was stopped.");
         }
         internal static async Task Finish(IPortal portal, Enrollment enrollment)
         {
+            using (Storage.LeaseOperation()) await FinishWithLease(portal, enrollment);
+        }
+        private static async Task FinishWithLease(IPortal portal, Enrollment enrollment)
+        {
             if (enrollment.Activated) throw new InvalidOperationException("This PC is already paired; enrollment was retained.");
+            if (Storage.Enrollment() != null) throw new InvalidOperationException("An existing or incomplete pairing is protected. Revoke or recover it explicitly before another account can pair this installation.");
             if (Storage.Hash(Product.Application) != enrollment.ExecutableHash) throw new InvalidOperationException("The installation changed during pairing.");
             RequireIdle();
             Native.SameServer(enrollment, Native.Status());
