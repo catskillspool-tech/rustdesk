@@ -34,6 +34,14 @@ namespace DesktopRemote.Management
                     if (Json.Text(binding, "application") == "Desktop") throw new InvalidOperationException("An existing managed Desktop needs a portal-approved migration. Its agent, identity and credentials have been left unchanged.");
                 }
                 if (Process.GetProcessesByName("DesktopManager").Any(process => process.SessionId != 0)) throw new InvalidOperationException("Close the Desktop management settings window before updating.");
+                using (var service = Services.Find("Desktop"))
+                {
+                    if (service != null)
+                    {
+                        if (!File.Exists(Product.Application)) throw new InvalidOperationException("An existing Desktop service needs administrator identity review. No service was changed.");
+                        Services.ValidateNativeService();
+                    }
+                }
                 Transaction.Stage(Resource("DesktopPayload"));
                 var record = Transaction.Prepare();
                 try

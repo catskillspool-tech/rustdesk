@@ -60,7 +60,9 @@ namespace DesktopRemote.Management
                 if (System.Version.Parse(record.PreviousVersion) > System.Version.Parse(BuildInfo.Version)) throw new InvalidOperationException("Downgrades are refused; use the reviewed rollback of this installation instead.");
                 using (var key = Registry.LocalMachine.OpenSubKey(Product.UninstallKey))
                 {
-                    if (key == null || !String.Equals((string)key.GetValue("InstallLocation"), Product.ApplicationDirectory, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("The existing installation needs an explicit path migration; no files were changed.");
+                    if (key == null || (string)key.GetValue("DisplayName") != "Desktop" ||
+                        (string)key.GetValue("UninstallString", "") != "\"" + Product.Application + "\" --uninstall" ||
+                        !String.Equals((string)key.GetValue("InstallLocation"), Product.ApplicationDirectory, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("The existing installation needs an explicit identity/path migration; no native files were changed.");
                     foreach (var name in new[] { "DisplayVersion", "Version", "BuildDate" }) record.UninstallValues[name] = (string)key.GetValue(name, "");
                 }
                 // Older clients do not expose the read-only all-session query.
