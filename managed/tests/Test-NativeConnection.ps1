@@ -34,11 +34,11 @@ do {
         }
         # Flutter's stock approval window may omit accessibility semantics.
         # This exact 100%-DPI layout was observed in the disposable screenshot:
-        # Accept is 75px from the left and 31px above the bottom. Refuse other
+        # Accept is 75px from the left and 31px above the bottom. Allow only a few pixels of frame rounding; refuse other
         # layouts, titles or executable paths rather than guessing coordinates.
         if(-not $accepted -and $process.MainWindowTitle -match '^\d+ - RustDesk$') {
             $rect=New-Object DisposableApprovalPointer+Rect
-            if([DisposableApprovalPointer]::DwmGetWindowAttribute($process.MainWindowHandle,9,[ref]$rect,16) -eq 0 -and ($rect.Right-$rect.Left) -eq 285 -and ($rect.Bottom-$rect.Top) -eq 482) {
+            if([DisposableApprovalPointer]::DwmGetWindowAttribute($process.MainWindowHandle,9,[ref]$rect,16) -eq 0 -and ($rect.Right-$rect.Left) -ge 280 -and ($rect.Right-$rect.Left) -le 290 -and ($rect.Bottom-$rect.Top) -ge 478 -and ($rect.Bottom-$rect.Top) -le 486) {
                 $null=[DisposableApprovalPointer]::SetForegroundWindow($process.MainWindowHandle)
                 $null=[DisposableApprovalPointer]::SetCursorPos($rect.Left+75,$rect.Bottom-31)
                 [DisposableApprovalPointer]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
