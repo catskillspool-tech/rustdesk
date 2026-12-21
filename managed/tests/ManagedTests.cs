@@ -20,6 +20,7 @@ namespace DesktopRemote.Management
         internal int Acks;
         internal bool Cancel = false;
         internal bool Offline = false;
+        internal bool LoseResultOnce = false;
         internal readonly string Receipt = Guid.NewGuid().ToString();
         public Task<Dictionary<string, object>> Post(string path, object body, string credential = null, bool receipt = false)
         {
@@ -32,7 +33,7 @@ namespace DesktopRemote.Management
             else if (path == "/activate") reply = new Dictionary<string, object> { {"activated",true},{"device_id","dummy-device-a"},{"account_id",Account},{"site_id","dummy-site"},{"rustdesk_id",Json.Text(value,"rustdesk_id")} };
             else if (path == "/check-in") reply = new Dictionary<string, object>{{"job",Job}};
             else if (path.EndsWith("/start")) { Starts++; reply = new Dictionary<string,object>{{"claimed",!Cancel},{"request_id",Job["request_id"]},{"device_id","dummy-device-a"}}; }
-            else if (path.EndsWith("/result")) { Results++; reply = new Dictionary<string,object>{{"request_id",Json.Text(value,"request_id")},{"receipt_id",Receipt},{"receipt_credential",new string('r',48)}}; }
+            else if (path.EndsWith("/result")) { Results++; if(LoseResultOnce && Json.Text(value,"state")=="verified_removed") {LoseResultOnce=false;throw new System.Net.Http.HttpRequestException("Simulated lost result response.");} reply = new Dictionary<string,object>{{"request_id",Json.Text(value,"request_id")},{"receipt_id",Receipt},{"receipt_credential",new string('r',48)}}; }
             else if (path.EndsWith("/ack")) { Acks++; if (!receipt || credential != new string('r',48)) throw new Exception("Receipt credential scope failed."); if (LoseReceipt) throw new System.Net.Http.HttpRequestException("Simulated lost response."); reply = new Dictionary<string,object>{{"acknowledged",true},{"request_id",Job["request_id"]}}; }
             else throw new Exception("Unexpected mock API route.");
             return Task.FromResult(reply);
@@ -121,16 +122,24 @@ namespace DesktopRemote.Management
             var secret=File.ReadAllBytes(Path.Combine(Product.DataDirectory,"enrollment.dpapi"));
             Assert(!System.Text.Encoding.UTF8.GetString(secret).Contains(new string('t',48)),"device credential protected at rest");
         }
-        private static async Task RemoveVm(bool retryReceipt)
+        private static async Task RemoveVm(bool retryReceipt, bool retryResult = false)
         {
             DisposableOnly();
             Assert(System.Security.Principal.WindowsIdentity.GetCurrent().User.IsWellKnown(System.Security.Principal.WellKnownSidType.LocalSystemSid),"removal reporter runs as Windows SYSTEM");
             var enrollment=Storage.Enrollment();
             var portal=new MockPortal {Job=Job(enrollment),LoseReceipt=!retryReceipt};
             var agent=new Agent(portal);
-            if(retryReceipt) {
+            if(retryReceipt || retryResult) {
                 var removal=Storage.Read<Removal>("removal.dpapi",true); portal.Job["request_id"]=removal.RequestId;
                 Assert(removal.Phase=="verified_removed" && !removal.Acknowledged,"verified removal persisted across reporter restart");
+                if(retryResult) {
+                    portal.LoseReceipt=true;
+                    Assert(String.IsNullOrEmpty(removal.ReceiptCredential),"lost result response left its original request pending");
+                    try {await agent.Tick();} catch(System.Net.Http.HttpRequestException) { }
+                    Assert(portal.Starts==0 && portal.Results==1 && portal.Acks==1,"result response retried without another uninstall");
+                    Assert(!String.IsNullOrEmpty(Storage.Read<Removal>("removal.dpapi",true).ReceiptCredential),"receipt is protected before acknowledgment retry");
+                    return;
+                }
                 await agent.Tick(); Assert(portal.Starts==0 && portal.Results==0 && portal.Acks==1,"lost receipt retries acknowledgment without another uninstall"); return;
             }
             portal.Offline=true;
@@ -151,7 +160,7 @@ namespace DesktopRemote.Management
             portal.Job=Job(enrollment); portal.Cancel=true;
             await Refuses(()=>agent.Tick(),"cancel before claim stops native uninstall");
             Assert(File.Exists(Product.Application),"cancelled request preserves executable");
-            portal.Cancel=false; portal.Starts=0;
+            portal.Cancel=false; portal.Starts=0; portal.LoseResultOnce=true;
             var deadline=DateTime.UtcNow.AddMinutes(4);
             while(DateTime.UtcNow<deadline) {
                 try { await agent.Tick(); } catch(System.Net.Http.HttpRequestException) { }
@@ -163,6 +172,7 @@ namespace DesktopRemote.Management
             Assert(result!=null && result.Phase=="verified_removed" && Services.Complete(),"real native uninstall verified by registry service process and executable absence");
             Assert(portal.Starts==1,"uninstaller launched once");
             Assert(!result.Acknowledged && File.Exists(Product.Component),"reporter retained when receipt delivery fails");
+            Assert(String.IsNullOrEmpty(result.ReceiptCredential),"lost result response preserves retryable verified state");
         }
         [STAThread]
         private static int Main(string[] args)
@@ -172,6 +182,7 @@ namespace DesktopRemote.Management
                 else if(args.SequenceEqual(new[]{"--vm-pair"})) PairVm().GetAwaiter().GetResult();
                 else if(args.SequenceEqual(new[]{"--vm-remove"})) RemoveVm(false).GetAwaiter().GetResult();
                 else if(args.SequenceEqual(new[]{"--vm-receipt"})) RemoveVm(true).GetAwaiter().GetResult();
+                else if(args.SequenceEqual(new[]{"--vm-result-retry"})) RemoveVm(false,true).GetAwaiter().GetResult();
                 else if(args.SequenceEqual(new[]{"--screenshots"})) Screenshots();
                 else if(args.SequenceEqual(new[]{"--vm-binding"})) { DisposableOnly(); Native.SameBinding(Storage.Enrollment()); Services.ValidateNativeService(); Assert(true,"paired identity and removal binding retained after maintenance rollback"); }
                 else throw new Exception("Unknown test mode.");

@@ -118,6 +118,10 @@ owner-authorized request, not a silent agent loop.
 
 On accepting verified removal, put the old device credential into receipt-only
 state and return an idempotent `receipt_id` and scoped `receipt_credential`.
+Until acknowledgment, the old bearer credential may retry only the identical
+original request's verified-result endpoint to recover a lost result response;
+it cannot check in, claim work or change any other installation. Return the
+same stored receipt rather than creating a second removal request.
 `POST /receipts/{receipt_id}/ack` accepts only that receipt credential, atomically
 revokes the full device credential and confirms acknowledgment. Lost responses
 can retry the same acknowledgment without regaining management authority.

@@ -92,6 +92,7 @@ foreach($process in @(Get-Process Desktop -ErrorAction SilentlyContinue)) { if($
 Run-Checked $setup '--rollback --quiet'
 Run-Checked $tests '--vm-binding'
 Run-SystemTest '--vm-remove'
+Run-SystemTest '--vm-result-retry'
 Run-SystemTest '--vm-receipt'
 $deadline=[DateTime]::UtcNow.AddSeconds(90)
 while((Test-Path $component) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 2 }
