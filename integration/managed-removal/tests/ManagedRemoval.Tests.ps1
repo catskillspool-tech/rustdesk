@@ -7,7 +7,7 @@ Describe 'Managed removal lifecycle (all system and network operations mocked)' 
         $script:removed = $false
         Mock Test-RemovalAdministrator { $true }
         Mock Test-Path { $true }
-        Mock Read-RemovalJson { param($Path) if ($Path -eq 'manifest') { @{ application='RustDesk' } } else { $script:stored } }
+        Mock Read-RemovalJson { param($Path) if ($Path -eq 'manifest') { @{ application='RustDesk'; kind='exe' } } else { $script:stored } }
         Mock Save-RemovalResult { param($Path, $Result) $script:stored = $Result }
         Mock Get-RemovalPlan { @{ FilePath='unused'; Arguments='unused' } }
         Mock Assert-RemovalTarget { }
@@ -25,10 +25,32 @@ Describe 'Managed removal lifecycle (all system and network operations mocked)' 
     }
 
     It 'reports nonzero exit and waits for an explicit retry' {
+        Mock Read-RemovalJson { param($Path) if ($Path -eq 'manifest') { @{ application='RustDesk'; kind='msi' } } else { $script:stored } }
         Mock Start-RemovalUninstaller { 1603 }
         $result = Invoke-ManagedRemoval -RequestId 'one' -ManifestPath 'manifest' -StatePath 'state'
         $result.error_code | Should Be 'uninstaller_failed'
         $result.exit_code | Should Be 1603
+        $null = Invoke-ManagedRemoval -RequestId 'one' -ManifestPath 'manifest' -StatePath 'state'
+        Assert-MockCalled Start-RemovalUninstaller -Times 1 -Exactly -Scope It
+    }
+
+    It 'verifies EXE child cleanup after the launcher terminates itself' {
+        Mock Start-RemovalUninstaller { 1 }
+        $result = Invoke-ManagedRemoval -RequestId 'one' -ManifestPath 'manifest' -StatePath 'state'
+        $result.status | Should Be 'in_progress'
+        $script:removed = $true
+        $result = Invoke-ManagedRemoval -RequestId 'one' -ManifestPath 'manifest' -StatePath 'state'
+        $result.status | Should Be 'confirmed'
+        Assert-MockCalled Start-RemovalUninstaller -Times 1 -Exactly -Scope It
+    }
+
+    It 'reports EXE failure when the observation deadline expires' {
+        Mock Start-RemovalUninstaller { 1 }
+        $null = Invoke-ManagedRemoval -RequestId 'one' -ManifestPath 'manifest' -StatePath 'state'
+        $script:stored.started_at = [DateTime]::UtcNow.AddMinutes(-11).ToString('o')
+        $result = Invoke-ManagedRemoval -RequestId 'one' -ManifestPath 'manifest' -StatePath 'state'
+        $result.status | Should Be 'failed'
+        $result.error_code | Should Be 'uninstaller_failed'
         $null = Invoke-ManagedRemoval -RequestId 'one' -ManifestPath 'manifest' -StatePath 'state'
         Assert-MockCalled Start-RemovalUninstaller -Times 1 -Exactly -Scope It
     }

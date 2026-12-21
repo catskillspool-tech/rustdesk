@@ -116,7 +116,8 @@ function Invoke-ManagedRemoval {
             } elseif ($result.status -eq 'confirmed') {
                 $result.status = 'failed'; $result.error_code = 'target_changed'
             } elseif (([DateTime]::UtcNow - [DateTime]::Parse($result.started_at).ToUniversalTime()).TotalMinutes -gt 10) {
-                $result.status = 'failed'; $result.error_code = 'uninstaller_timeout'
+                $result.status = 'failed'
+                $result.error_code = if ($null -ne $result.exit_code -and $result.exit_code -ne 0) { 'uninstaller_failed' } else { 'uninstaller_timeout' }
             }
             Save-RemovalResult $StatePath $result
             return $result
@@ -132,10 +133,12 @@ function Invoke-ManagedRemoval {
             $result.exit_code = Start-RemovalUninstaller $plan
             if (Test-RemovalComplete $target) { $result.status = 'confirmed' }
             elseif ($result.exit_code -in @(1641, 3010)) { $result.status = 'restart_required' }
-            elseif ($null -ne $result.exit_code -and $result.exit_code -ne 0) {
+            elseif ($target.kind -eq 'msi' -and $null -ne $result.exit_code -and $result.exit_code -ne 0) {
                 $result.status = 'failed'; $result.error_code = 'uninstaller_failed'
             }
-            # EXE removal can continue in its own child process; verify next tick.
+            # The upstream EXE handoff kills its own launcher. A nonzero launcher
+            # exit can therefore precede successful child-script cleanup. Observe
+            # actual removal until the deadline; only MSI exits are definitive.
         }
     } catch {
         $result.status = 'failed'
