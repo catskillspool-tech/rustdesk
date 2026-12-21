@@ -24,6 +24,16 @@ namespace DesktopRemote.Management
         internal static readonly string DirectoryPath = Path.Combine(Product.DataDirectory, "upgrade");
         private static string Payload { get { return Path.Combine(DirectoryPath, "DesktopPayload.exe"); } }
 
+        internal static Dictionary<string, object> PayloadReport(string output)
+        {
+            // The verified portable wrapper writes launcher diagnostics to stdout.
+            // The native CLI emits exactly one compact JSON object on its own line.
+            var reports = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => line.Trim()).Where(line => line.StartsWith("{", StringComparison.Ordinal)).ToArray();
+            if (reports.Length != 1) throw new InvalidOperationException("The native configuration report was missing or ambiguous.");
+            return Json.Decode(reports[0]);
+        }
+
         internal static void Stage(byte[] nativePayload)
         {
             Storage.RequireAdministrator(); Storage.Protect(Product.DataDirectory);
@@ -79,7 +89,7 @@ namespace DesktopRemote.Management
                 {
                     record.ManagementServiceRunning = service != null && service.Status == ServiceControllerStatus.Running;
                 }
-                record.Audit = Json.Decode(Native.Run(Payload, "--desktop-management-audit-config"));
+                record.Audit = PayloadReport(Native.Run(Payload, "--desktop-management-audit-config"));
                 if (record.Audit.ContainsKey("error")) throw new InvalidOperationException("Existing identity/authentication settings could not be audited. No native files were changed.");
                 CopyTree(Product.ApplicationDirectory, Path.Combine(DirectoryPath, "application"));
             }
@@ -101,7 +111,7 @@ namespace DesktopRemote.Management
             if (!File.Exists(Product.Application) || Native.Version() != BuildInfo.Version) throw new InvalidOperationException("The native installation did not reach the expected ProductVersion. Its backup is retained.");
             if (record.Existing)
             {
-                var after = Json.Decode(Native.Run(Payload, "--desktop-management-audit-config"));
+                var after = PayloadReport(Native.Run(Payload, "--desktop-management-audit-config"));
                 if (after.ContainsKey("error") || record.Audit.Count != after.Count || record.Audit.Any(item => !after.ContainsKey(item.Key) || !Object.Equals(item.Value, after[item.Key]))) throw new InvalidOperationException("The upgrade changed identity, server or authentication settings. Review and roll back using the retained backup.");
             }
         }

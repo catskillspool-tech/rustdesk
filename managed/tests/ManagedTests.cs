@@ -56,6 +56,8 @@ namespace DesktopRemote.Management
         }
         private static async Task Pure()
         {
+            Assert(Json.Text(Transaction.PayloadReport("executing C:\\fixture.exe\r\nWindows version: 10.0\r\nis windows7: false\r\n{\"id\":\"dummy\"}\r\n"), "id") == "dummy", "portable launcher diagnostics do not corrupt configuration report");
+            await Refuses(() => { Transaction.PayloadReport("{\"id\":\"one\"}\n{\"id\":\"two\"}"); return Task.FromResult(0); }, "ambiguous native configuration report refused");
             var native = NativeDummy();
             var portal = new MockPortal { Server = Json.Object(native,"server_identity") };
             var pairing = new Pairing(portal);
