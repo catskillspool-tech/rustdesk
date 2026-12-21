@@ -139,12 +139,13 @@ namespace DesktopRemote.Management
                 product_version = native == null ? enrollment.ProductVersion : Json.Text(native, "product_version"), management_protocol = 2,
                 rustdesk_id = native == null ? null : Json.Text(native, "id"), id_verified = native != null,
                 rendezvous_key_confirmed = native != null && Json.Flag(native, "server_key_confirmed"),
+                connection_approval_mode = native == null ? null : Json.Text(native, "approval_mode"),
                 installation_hash = enrollment.ExecutableHash, error_code = error,
                 last_management_error = lastError,
                 update_state = update == null ? "not_checked" : Json.Text(update, "status"),
                 available_version = update == null ? "" : Json.Text(update, "available_version"),
                 last_update_check_at = preferences == null || preferences.LastUpdateAttempt == DateTime.MinValue ? null : preferences.LastUpdateAttempt.ToUniversalTime().ToString("o"),
-                capabilities = native == null ? new string[0] : new[] { "status", "native_connect_local_approval", "removal_v2", "weekly_updates" }
+                capabilities = native == null ? new string[0] : new[] { "status", "native_connect", "removal_v2", "weekly_updates" }
             }, enrollment.Credential);
             object job;
             if (reply.TryGetValue("job", out job) && job != null)

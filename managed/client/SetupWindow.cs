@@ -31,7 +31,7 @@ namespace DesktopRemote.Management
                 if (File.Exists(legacy))
                 {
                     var binding = Json.Decode(File.ReadAllText(legacy));
-                    if (Json.Text(binding, "application") == "Desktop") throw new InvalidOperationException("An existing managed Desktop needs a portal-approved migration. Its agent, identity and credentials have been left unchanged.");
+                    if (!String.Equals(Json.Text(binding, "application"), "RustDesk", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("An existing or unrecognized managed Desktop binding needs a portal-approved migration. Its agent, identity and credentials have been left unchanged.");
                 }
                 if (Process.GetProcessesByName("DesktopManager").Any(process => process.SessionId != 0)) throw new InvalidOperationException("Close the Desktop management settings window before updating.");
                 Services.ValidateNativeProcesses();
@@ -139,7 +139,7 @@ namespace DesktopRemote.Management
             {
                 viewer.Text = "Update this paired Desktop — preserve identity and authorized access";
                 paired.Enabled = false; status.Text = "This PC already has a protected enrollment. Its account, site, permissions and credential will be retained.";
-                var preferences = Storage.Read<Preferences>("preferences.json"); if (preferences != null) weekly.Checked = preferences.WeeklyUpdates;
+                weekly.Checked = WeeklyUpdates.Enabled;
             }
             install.Click += async (sender, args) => await Install();
             rollback.Click += async (sender, args) => await Rollback();

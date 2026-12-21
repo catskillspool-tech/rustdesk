@@ -141,9 +141,11 @@ namespace DesktopRemote.Management
             panel.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(650, 0), Text = "Installing the viewer does not pair this PC or grant incoming management. Pairing needs portal approval and a separate approval here. Connection notices and Windows uninstall remain available." });
             panel.Controls.Add(details); panel.Controls.Add(consent); panel.Controls.Add(weekly);
             var buttons = new FlowLayoutPanel { AutoSize = true }; buttons.Controls.Add(begin); buttons.Controls.Add(open); buttons.Controls.Add(approve); panel.Controls.Add(buttons); panel.Controls.Add(status); Controls.Add(panel);
-            var preferences = Storage.Read<Preferences>("preferences.json") ?? new Preferences();
-            weekly.Checked = preferences.WeeklyUpdates;
-            weekly.CheckedChanged += (sender, args) => { WeeklyUpdates.Set(weekly.Checked); if (weekly.Checked) Services.EnsureManager(); };
+            weekly.Checked = WeeklyUpdates.Enabled;
+            weekly.CheckedChanged += (sender, args) => {
+                try { WeeklyUpdates.Set(weekly.Checked); if (weekly.Checked) Services.EnsureManager(); }
+                catch (Exception error) { status.Text = error.Message; }
+            };
             consent.CheckedChanged += (sender, args) => approve.Enabled = !busy && pairing != null && pairing.State == "approved" && consent.Checked;
             open.Click += (sender, args) => { if (pairing != null) Process.Start(new ProcessStartInfo(pairing.VerificationUri) { UseShellExecute = true }); };
             begin.Click += async (sender, args) => await Begin();

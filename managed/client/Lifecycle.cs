@@ -11,16 +11,20 @@ namespace DesktopRemote.Management
 {
     internal sealed class Preferences
     {
-        public bool WeeklyUpdates { get; set; }
         public DateTime LastUpdateAttempt { get; set; }
     }
 
     internal static class WeeklyUpdates
     {
+        internal static bool Enabled
+        {
+            get { using (var key = Registry.LocalMachine.OpenSubKey(Product.RegistryPath)) return key != null && Object.Equals(key.GetValue("WeeklyUpdates", 0), 1); }
+        }
         internal static void Check()
         {
-            var preferences = Storage.Read<Preferences>("preferences.json");
-            if (preferences == null || !preferences.WeeklyUpdates || !File.Exists(Product.Application) ||
+            if (!Enabled) return;
+            var preferences = Storage.Read<Preferences>("preferences.json") ?? new Preferences();
+            if (!File.Exists(Product.Application) ||
                 DateTime.UtcNow - preferences.LastUpdateAttempt.ToUniversalTime() < TimeSpan.FromDays(7)) return;
             preferences.LastUpdateAttempt = DateTime.UtcNow;
             Storage.Save("preferences.json", preferences);
@@ -35,9 +39,6 @@ namespace DesktopRemote.Management
         }
         internal static void Set(bool enabled)
         {
-            var preferences = Storage.Read<Preferences>("preferences.json") ?? new Preferences();
-            preferences.WeeklyUpdates = enabled;
-            Storage.Save("preferences.json", preferences);
             using (var key = Registry.LocalMachine.CreateSubKey(Product.RegistryPath)) key.SetValue("WeeklyUpdates", enabled ? 1 : 0);
         }
     }
