@@ -104,12 +104,13 @@ Run-SystemTest '--vm-remove'
 Run-SystemTest '--vm-result-retry'
 Run-SystemTest '--vm-receipt'
 $deadline=[DateTime]::UtcNow.AddSeconds(90)
-while((Test-Path $component) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 2 }
+while(((Test-Path $component) -or (Test-Path (Join-Path $state 'enrollment.dpapi')) -or (Get-Service DesktopRemoteManagement -ErrorAction SilentlyContinue) -or (Get-Process DesktopManager -ErrorAction SilentlyContinue)) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 2 }
 if(Test-Path $app) { throw 'Native executable remained.' }
 if(Get-Service Desktop -ErrorAction SilentlyContinue) { throw 'Native service remained.' }
 if(Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Desktop') { throw 'Native uninstall entry remained.' }
 if(Test-Path $component) { throw 'Independent reporter cleanup incomplete.' }
-if((Get-FileHash $stock -Algorithm SHA256).Hash -cne $stockHash -or (Get-Service RustDesk).Status -ne 'Running') { throw 'Unrelated stock installation changed.' }
+if((Test-Path (Join-Path $state 'enrollment.dpapi')) -or (Get-Service DesktopRemoteManagement -ErrorAction SilentlyContinue) -or (Get-Process DesktopManager -ErrorAction SilentlyContinue)) { throw 'Reporter service, process or credential remained after acknowledgment.' }
+if(-not(Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\RustDesk') -or (Get-FileHash $stock -Algorithm SHA256).Hash -cne $stockHash -or (Get-Service RustDesk).Status -ne 'Running') { throw 'Unrelated stock installation changed.' }
 # Verify standalone Windows uninstall without any portal credential/connection.
 Run-Checked $setup '--install-viewer --no-weekly --quiet'
 Uninstall-Native
