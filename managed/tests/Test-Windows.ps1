@@ -107,7 +107,13 @@ $stockHandler=(Get-ItemProperty 'Registry::HKEY_CLASSES_ROOT\rustdesk\shell\open
 if(-not $desktopHandler.Contains($app) -or -not $stockHandler.Contains($stock)) { throw 'Viewer-side launch handlers were not kept separate.' }
 Run-Checked $tests '--pure'
 Run-Checked $tests '--screenshots'
-& (Join-Path $PSScriptRoot 'Test-NativeConnection.ps1') -SetupPath $setup
+$nativeConnectionError=$null
+try { & (Join-Path $PSScriptRoot 'Test-NativeConnection.ps1') -SetupPath $setup }
+catch {
+    $nativeConnectionError=$_.Exception.Message
+    Write-Output ('Native connection test failed; retaining its failure while testing the remaining lifecycle: '+$nativeConnectionError)
+    foreach($process in @(Get-Process Desktop -ErrorAction SilentlyContinue)) { if($process.Path -ieq $app) {Stop-Process -Id $process.Id -Force; $null=$process.WaitForExit(30000)} }
+}
 Run-Checked $tests '--vm-pair'
 if((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Desktop').DisplayVersion -ne '1.5.5.2') { throw 'Pairing truncated the Installed apps version.' }
 # Stop the network transport service while the in-process mock owns check-ins.
@@ -135,5 +141,6 @@ Uninstall-Native
 $deadline=[DateTime]::UtcNow.AddSeconds(90)
 while(((Test-Path $app) -or (Test-Path $component)) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 2 }
 if((Test-Path $app) -or (Test-Path $component)) { throw 'Independent local uninstall incomplete.' }
-@{runner=$env:ImageOS; windows=[Environment]::OSVersion.VersionString; assertions='reviewed 1.5.5.1 maintenance migration, bundled viewer install, visible native loopback approval and first video frame, active-session update deferral, explicit mock pairing, same-version update and rollback binding, exact-device native removal, lost receipt retry, stock coexistence, local uninstall'; portal='mock only; real two-account/browser/trash tests pending'; reboot='persisted reporter restart tested; actual OS reboot pending'} | ConvertTo-Json | Set-Content (Join-Path $package 'WindowsResults.json')
+@{runner=$env:ImageOS; windows=[Environment]::OSVersion.VersionString; assertions='reviewed 1.5.5.1 maintenance migration, bundled viewer install, explicit mock pairing, same-version update and rollback binding, exact-device native removal, lost receipt retry, stock coexistence, local uninstall'; native_connection=if($nativeConnectionError){$nativeConnectionError}else{'passed visible approval, video frame and active-session deferral'}; portal='mock only; real two-account/browser/trash tests pending'; reboot='persisted reporter restart tested; actual OS reboot pending'} | ConvertTo-Json | Set-Content (Join-Path $package 'WindowsResults.json')
+if($nativeConnectionError) { throw $nativeConnectionError }
 Write-Output 'Disposable Windows lifecycle tests passed; production and real portal were not used.'

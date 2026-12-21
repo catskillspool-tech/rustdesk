@@ -25,7 +25,20 @@ do {
     }
     if(-not $accepted) { Start-Sleep -Milliseconds 750 }
 } until($accepted -or [DateTime]::UtcNow -ge $deadline)
-if(-not $accepted) { throw 'Native loopback local-approval button was not observable on this runner; connection test is not passed.' }
+if(-not $accepted) {
+    Get-Process Desktop,RustDesk -ErrorAction SilentlyContinue | Select-Object Id,Path,MainWindowHandle,MainWindowTitle | Format-Table | Out-String | Write-Output
+    Get-NetTCPConnection -LocalPort 21118 -ErrorAction SilentlyContinue | Select-Object LocalAddress,State,OwningProcess | Format-Table | Out-String | Write-Output
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    $bounds=[Windows.Forms.SystemInformation]::VirtualScreen
+    $image=New-Object Drawing.Bitmap($bounds.Width,$bounds.Height)
+    $graphics=[Drawing.Graphics]::FromImage($image)
+    try {
+        $graphics.CopyFromScreen($bounds.Location,[Drawing.Point]::Empty,$bounds.Size)
+        $image.Save((Join-Path (Split-Path $SetupPath) 'screenshots/native-loopback-observed.png'))
+    } finally { $graphics.Dispose();$image.Dispose() }
+    throw 'Native loopback local-approval button was not observable on this runner; connection test is not passed.'
+}
 $frame=$false
 $deadline=[DateTime]::UtcNow.AddSeconds(90)
 do {
