@@ -47,7 +47,14 @@ fn make_tray() -> hbb_common::ResultType<()> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        icon = include_bytes!("../res/tray-icon.ico");
+        #[cfg(all(windows, feature = "desktop-branding"))]
+        {
+            icon = include_bytes!("../flutter/windows/runner/resources/desktop_icon.ico");
+        }
+        #[cfg(not(all(windows, feature = "desktop-branding")))]
+        {
+            icon = include_bytes!("../res/tray-icon.ico");
+        }
     }
 
     let (icon_rgba, icon_width, icon_height) = {
@@ -305,8 +312,10 @@ fn load_icon_from_asset() -> Option<image::DynamicImage> {
     };
     #[cfg(target_os = "macos")]
     let path = path.join("../Frameworks/App.framework/Resources/flutter_assets/assets/icon.png");
-    #[cfg(windows)]
+    #[cfg(all(windows, not(feature = "desktop-branding")))]
     let path = path.join(r"data\flutter_assets\assets\icon.png");
+    #[cfg(all(windows, feature = "desktop-branding"))]
+    let path = path.join(r"data\flutter_assets\assets\desktop_icon.png");
     #[cfg(target_os = "linux")]
     let path = path.join(r"data/flutter_assets/assets/icon.png");
     if path.exists() {

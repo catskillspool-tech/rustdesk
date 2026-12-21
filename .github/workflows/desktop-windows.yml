@@ -1,0 +1,114 @@
+name: Desktop Windows review build
+on:
+  workflow_dispatch:
+  push:
+    branches: [desktop-release-155]
+permissions:
+  contents: read
+jobs:
+  bridge:
+    uses: ./.github/workflows/bridge.yml
+    with:
+      use-cache: false
+  topmost:
+    uses: ./.github/workflows/third-party-RustDeskTempTopMostWindow.yml
+    with:
+      upload-artifact: true
+      target: windows-2022
+      configuration: Release
+      platform: x64
+      target_version: Windows10
+  windows:
+    needs: [bridge, topmost]
+    runs-on: windows-2022
+    timeout-minutes: 180
+    env:
+      DESKTOP_BRANDING: '1'
+      VCPKG_DEFAULT_TRIPLET: x64-windows-static
+      VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
+      VCPKG_BINARY_SOURCES: clear
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: bridge-artifact
+          path: ./
+      - uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0
+        with:
+          version: '15.0.6'
+      - uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225
+        with:
+          channel: stable
+          flutter-version: '3.24.5'
+          architecture: x64
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: '1.75'
+          components: rustfmt
+      - name: Prepare pinned Windows engine
+        shell: pwsh
+        run: |
+          flutter precache --windows
+          if ($LASTEXITCODE) { throw 'Flutter precache failed' }
+          Invoke-WebRequest https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile engine.zip
+          if ((Get-FileHash engine.zip -Algorithm SHA256).Hash -ine 'ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e') { throw 'Engine digest mismatch' }
+          Expand-Archive engine.zip -DestinationPath engine
+          $flutterRoot = Split-Path (Split-Path (Get-Command flutter).Source)
+          Copy-Item engine/windows-x64-release/* "$flutterRoot/bin/cache/artifacts/engine/windows-x64-release/" -Recurse -Force
+          git -C $flutterRoot apply "$env:GITHUB_WORKSPACE/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
+          if ($LASTEXITCODE) { throw 'Pinned Flutter patch failed' }
+      - name: Resolve pinned Flutter packages
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+      - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2
+        with:
+          vcpkgDirectory: C:\vcpkg
+          vcpkgGitCommitId: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+          doNotCache: true
+      - name: Compile native dependencies
+        shell: pwsh
+        run: |
+          & "$env:VCPKG_ROOT/vcpkg.exe" install --triplet x64-windows-static "--x-install-root=$env:VCPKG_ROOT/installed"
+          if ($LASTEXITCODE) { throw 'Native dependencies failed' }
+      - name: Build branded Windows payload
+        run: python build.py --portable --flutter --desktop-branding --skip-portable-pack --hwcodec
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: topmostwindow-artifacts-x64
+          path: flutter/build/windows/x64/runner/Release
+      - name: Test shipped Rust features
+        shell: pwsh
+        run: |
+          $features = python build.py --portable --flutter --desktop-branding --hwcodec --print-features
+          if ($LASTEXITCODE) { throw 'Feature selection failed' }
+          cargo test --locked --release --lib --features $features desktop_
+          if ($LASTEXITCODE) { throw 'Desktop Rust tests failed' }
+      - name: Package setup
+        shell: pwsh
+        run: |
+          python build.py --portable --flutter --desktop-branding --hwcodec --skip-cargo
+          if ($LASTEXITCODE) { throw 'Packaging failed' }
+          $version = (Get-Item DesktopRemote-Setup-1.5.5.1.exe).VersionInfo
+          if ($version.ProductName -ne 'Desktop' -or $version.ProductVersion -ne '1.5.5.1') { throw 'Incorrect setup resources' }
+          Copy-Item LICENSE LICENSE-Desktop.txt
+          Get-FileHash DesktopRemote-Setup-1.5.5.1.exe -Algorithm SHA256 | Format-List | Out-File Desktop-SHA256.txt
+      - name: Verify real install and authorized removal on disposable runner
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Import-Module Pester -RequiredVersion 3.4.0
+          $tests = Invoke-Pester -Script ./integration/managed-removal/tests/ManagedRemoval.Tests.ps1 -PassThru
+          if ($tests.FailedCount) { throw 'Mocked lifecycle tests failed' }
+          & ./integration/managed-removal/tests/Test-IsolatedDesktopInstall.ps1 -SetupPath ./DesktopRemote-Setup-1.5.5.1.exe
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: ${{ success() }}
+        with:
+          name: Desktop-Windows-review-1.5.5.1
+          path: |
+            DesktopRemote-Setup-1.5.5.1.exe
+            Desktop-SHA256.txt
+            LICENSE-Desktop.txt
+          if-no-files-found: error

@@ -3799,6 +3799,11 @@ const _kLightLogoAsset = 'assets/logo_light.png';
 const _kDarkLogoAsset = 'assets/logo_dark.png';
 
 List<String> _logoAssetCandidatesForBrightness(Brightness brightness) {
+  if (bind.mainGetBuildinOption(key: 'desktop-branding') == 'Y') {
+    return [brightness == Brightness.dark
+        ? 'assets/desktop_logo_dark.png'
+        : 'assets/desktop_logo_light.png'];
+  }
   return brightness == Brightness.dark
       ? [_kDarkLogoAsset, _kDefaultLogoAsset]
       : [_kLightLogoAsset, _kDefaultLogoAsset];
@@ -3862,6 +3867,9 @@ class _LogoState extends State<_Logo> {
 Widget loadLogo() => const _Logo();
 
 Widget loadIcon(double size) {
+  if (bind.mainGetBuildinOption(key: 'desktop-branding') == 'Y') {
+    return Image.asset('assets/desktop_icon.png', width: size, height: size);
+  }
   return Image.asset('assets/icon.png',
       width: size,
       height: size,

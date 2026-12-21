@@ -207,10 +207,12 @@ class _InstallPageBodyState extends State<_InstallPageBody>
                   ),
                 ],
               ).marginSymmetric(vertical: 2 * em),
-              Option(startmenu, label: 'Create start menu shortcuts')
-                  .marginOnly(bottom: 7),
-              Option(desktopicon, label: 'Create desktop icon')
-                  .marginOnly(bottom: 7),
+              if (bind.mainGetBuildinOption(key: 'desktop-branding') != 'Y')
+                Option(startmenu, label: 'Create start menu shortcuts')
+                    .marginOnly(bottom: 7),
+              if (bind.mainGetBuildinOption(key: 'desktop-branding') != 'Y')
+                Option(desktopicon, label: 'Create desktop icon')
+                    .marginOnly(bottom: 7),
               Option(printer, label: 'Install {$appName} Printer'),
               Container(
                   padding: EdgeInsets.all(12),

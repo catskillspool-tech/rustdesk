@@ -52,7 +52,11 @@ END
 
 // Icon with lowest ID value placed first to ensure application icon
 // remains consistent on all systems.
+#if DESKTOP_BRANDING
+IDI_APP_ICON            ICON                    "resources\\desktop_icon.ico"
+#else
 IDI_APP_ICON            ICON                    "resources\\app_icon.ico"
+#endif
 
 
 /////////////////////////////////////////////////////////////////////////////
@@ -60,6 +64,10 @@ IDI_APP_ICON            ICON                    "resources\\app_icon.ico"
 // Version
 //
 
+#if DESKTOP_BRANDING
+#define VERSION_AS_NUMBER 1,5,5,1
+#define VERSION_AS_STRING "1.5.5.1"
+#else
 #if defined(FLUTTER_VERSION_MAJOR) && defined(FLUTTER_VERSION_MINOR) && defined(FLUTTER_VERSION_PATCH) && defined(FLUTTER_VERSION_BUILD)
 #define VERSION_AS_NUMBER FLUTTER_VERSION_MAJOR,FLUTTER_VERSION_MINOR,FLUTTER_VERSION_PATCH,FLUTTER_VERSION_BUILD
 #else
@@ -70,6 +78,7 @@ IDI_APP_ICON            ICON                    "resources\\app_icon.ico"
 #define VERSION_AS_STRING FLUTTER_VERSION
 #else
 #define VERSION_AS_STRING "1.0.0"
+#endif
 #endif
 
 VS_VERSION_INFO VERSIONINFO
@@ -89,13 +98,30 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
+#if DESKTOP_BRANDING
+            VALUE "CompanyName", "Desktop" "\0"
+#else
             VALUE "CompanyName", "Purslane Tech Pte. Ltd." "\0"
+#endif
+#if DESKTOP_BRANDING
+            VALUE "FileDescription", "Desktop Remote Access" "\0"
+#else
             VALUE "FileDescription", "RustDesk Remote Desktop" "\0"
+#endif
             VALUE "FileVersion", VERSION_AS_STRING "\0"
+#if DESKTOP_BRANDING
+            VALUE "InternalName", "Desktop" "\0"
+            VALUE "OriginalFilename", "Desktop.exe" "\0"
+#else
             VALUE "InternalName", "rustdesk" "\0"
-            VALUE "LegalCopyright", "Copyright © 2026 Purslane Tech Pte. Ltd. All rights reserved." "\0"
             VALUE "OriginalFilename", "rustdesk.exe" "\0"
+#endif
+            VALUE "LegalCopyright", "Copyright © 2026 Purslane Tech Pte. Ltd. All rights reserved." "\0"
+#if DESKTOP_BRANDING
+            VALUE "ProductName", "Desktop" "\0"
+#else
             VALUE "ProductName", "RustDesk" "\0"
+#endif
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

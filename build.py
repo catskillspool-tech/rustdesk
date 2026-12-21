@@ -148,6 +148,8 @@ def make_parser():
         help='Linux only: build without the DRM/KMS capture backend (on by default for Flutter '
              'builds; it bundles libdrmtap.so, dlopen-ed in-process by the root service)'
     )
+    parser.add_argument('--desktop-branding', action='store_true',
+                        help='Windows only: build the Desktop client for the private server')
     parser.add_argument(
         '--print-features',
         action='store_true',
@@ -316,6 +318,11 @@ def linux_packaging_branch():
 
 def get_features(args):
     features = ['inline'] if not args.flutter else []
+    os.environ['DESKTOP_BRANDING'] = '1' if args.desktop_branding else '0'
+    if args.desktop_branding:
+        if not windows:
+            raise ValueError('--desktop-branding is supported only on Windows')
+        features.append('desktop-branding')
     if args.hwcodec:
         features.append('hwcodec')
     if args.vram:
@@ -879,7 +886,18 @@ def build_flutter_windows(version, features, skip_portable_pack):
                  flutter_build_dir_2)
     if skip_portable_pack:
         return
+    branded = 'desktop-branding' in features.split(',')
+    if branded:
+        runner = Path(flutter_build_dir_2) / 'rustdesk.exe'
+        runner.replace(runner.with_name('Desktop.exe'))
     os.chdir('libs/portable')
+    if branded:
+        subprocess.run([sys.executable, '-m', 'pip', 'install', '-r', 'requirements.txt'], check=True)
+        subprocess.run([sys.executable, 'generate.py', '-f', '../../' + flutter_build_dir_2,
+                        '-o', '.', '-e', 'Desktop.exe'], check=True)
+        os.chdir('../..')
+        Path('target/release/rustdesk-portable-packer.exe').replace('DesktopRemote-Setup-1.5.5.1.exe')
+        return
     system2('pip3 install -r requirements.txt')
     system2(
         f'python3 ./generate.py -f ../../{flutter_build_dir_2} -o . -e ../../{flutter_build_dir_2}/rustdesk.exe')

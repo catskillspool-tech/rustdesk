@@ -90,6 +90,10 @@ fn initialize(app_dir: &str, custom_client_config: &str) {
 
 #[inline]
 pub fn start_global_event_stream(s: StreamSink<String>, app_type: String) -> ResultType<()> {
+    #[cfg(all(windows, feature = "desktop-branding"))]
+    if app_type == flutter::APP_TYPE_MAIN {
+        crate::desktop_update::start_optional_checks();
+    }
     super::flutter::start_global_event_stream(s, app_type)
 }
 
@@ -2755,6 +2759,10 @@ pub fn main_get_printer_names() -> SyncReturn<String> {
 }
 
 pub fn main_get_common(key: String) -> String {
+    #[cfg(all(windows, feature = "desktop-branding"))]
+    if let Some(action) = key.strip_prefix("desktop-update-") {
+        return crate::desktop_update::command(action);
+    }
     if key == "is-printer-installed" {
         #[cfg(target_os = "windows")]
         {
@@ -2830,6 +2838,9 @@ pub fn main_get_common(key: String) -> String {
 }
 
 pub fn main_get_common_sync(key: String) -> SyncReturn<String> {
+    if key.starts_with("desktop-update-") {
+        return SyncReturn("error:use-asynchronous-update-action".to_owned());
+    }
     if let Some(args) = key.strip_prefix("resolve-api-server:") {
         let response = match serde_json::from_str::<(String, String)>(args) {
             Ok((api, custom)) => serde_json::json!({"url": crate::get_api_server(api, custom)}),

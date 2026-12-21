@@ -1381,10 +1381,14 @@ pub fn get_install_options() -> String {
     if let Some(desktop_shortcuts) = desktop_shortcuts {
         opts.insert(REG_NAME_INSTALL_DESKTOPSHORTCUTS, desktop_shortcuts);
     }
+    #[cfg(feature = "desktop-branding")]
+    opts.insert(REG_NAME_INSTALL_DESKTOPSHORTCUTS, "0".to_owned());
     let start_menu_shortcuts = get_reg_of_hkcr(&subkey, REG_NAME_INSTALL_STARTMENUSHORTCUTS);
     if let Some(start_menu_shortcuts) = start_menu_shortcuts {
         opts.insert(REG_NAME_INSTALL_STARTMENUSHORTCUTS, start_menu_shortcuts);
     }
+    #[cfg(feature = "desktop-branding")]
+    opts.insert(REG_NAME_INSTALL_STARTMENUSHORTCUTS, "0".to_owned());
     let printer = get_reg_of_hkcr(&subkey, REG_NAME_INSTALL_PRINTER);
     if let Some(printer) = printer {
         opts.insert(REG_NAME_INSTALL_PRINTER, printer);
@@ -1665,6 +1669,10 @@ fn get_after_install(
 }
 
 pub fn install_me(options: &str, path: String, silent: bool, debug: bool) -> ResultType<()> {
+    #[cfg(feature = "desktop-branding")]
+    let desktop_options = crate::desktop_branding::install_options(options);
+    #[cfg(feature = "desktop-branding")]
+    let options = desktop_options.as_str();
     // MSI and EXE installations use different registry layouts, so MSI-to-EXE upgrades are not supported.
     let (installed_subkey, _, _, _) = get_install_info();
     if get_windows_installer_state(&installed_subkey)? == Some(true) {
@@ -1782,6 +1790,9 @@ if exist \"{tmp_path}\\{app_name} Tray.lnk\" del /f /q \"{tmp_path}\\{app_name} 
     let tray_shortcuts = if config::is_outgoing_only() {
         "".to_owned()
     } else {
+        #[cfg(feature = "desktop-branding")]
+        { crate::desktop_branding::tray_startup_commands(&escape_nested_cmd_ampersands(&exe)) }
+        #[cfg(not(feature = "desktop-branding"))]
         format!("
 {tray_shortcut_commands}
 copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\\"
@@ -1881,6 +1892,10 @@ fn get_before_uninstall(kill_self: bool) -> ResultType<String> {
     let (_, _, _, exe) = get_install_info();
     let remove_service = service_control_command("remove", &exe, false)?;
     let ext = app_name.to_lowercase();
+    #[cfg(feature = "desktop-branding")]
+    let remove_tray_startup = crate::desktop_branding::remove_tray_startup_commands();
+    #[cfg(not(feature = "desktop-branding"))]
+    let remove_tray_startup = "";
     let filter = if kill_self {
         "".to_string()
     } else {
@@ -1895,6 +1910,7 @@ fn get_before_uninstall(kill_self: bool) -> ResultType<String> {
     reg delete HKEY_CLASSES_ROOT\\.{ext} /f
     reg delete HKEY_CLASSES_ROOT\\{ext} /f
     netsh advfirewall firewall delete rule name=\"{app_name} Service\"
+    {remove_tray_startup}
     ",
         broker_exe = WIN_TOPMOST_INJECTED_PROCESS_EXE,
     ))
@@ -3423,10 +3439,15 @@ pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
         }
     };
     Config::set_option("stop-service".into(), "Y".into());
+    #[cfg(feature = "desktop-branding")]
+    let remove_tray_startup = crate::desktop_branding::remove_tray_startup_commands();
+    #[cfg(not(feature = "desktop-branding"))]
+    let remove_tray_startup = "";
     let cmds = format!(
         "
     chcp 65001
     {remove_service}
+    {remove_tray_startup}
     if exist \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\" del /f /q \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\"
     taskkill /F /IM {broker_exe}
     taskkill /F /IM {app_name}.exe{filter}
@@ -3460,13 +3481,16 @@ fn get_install_service_commands(path: &str, exe: &str) -> ResultType<InstallComm
     }
     let (tray_shortcut_commands, tray_shortcut_file) =
         staged_tray_shortcut_commands(&app_name, exe, shortcut_icon_location.as_deref())?;
+    #[cfg(feature = "desktop-branding")]
+    let tray_startup = crate::desktop_branding::tray_startup_commands(&escape_nested_cmd_ampersands(exe));
+    #[cfg(not(feature = "desktop-branding"))]
+    let tray_startup = format!("{tray_shortcut_commands}\r\ncopy /Y \"%RUSTDESK_OUTPUT_DIR%\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\\"");
     let filter = format!(" /FI \"PID ne {}\"", get_current_pid());
     let script = format!(
         "
 chcp 65001
 taskkill /F /IM {app_name}.exe{filter}
-{tray_shortcut_commands}
-copy /Y \"%RUSTDESK_OUTPUT_DIR%\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\\"
+{tray_startup}
 {import_config}
 {create_service}
     ",
