@@ -1,0 +1,66 @@
+param([Parameter(Mandatory=$true)][string]$PackageDirectory)
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable GitHub Windows runner required.' }
+$package = (Resolve-Path -LiteralPath $PackageDirectory).Path
+$setup = Join-Path $package 'DesktopRemote-Setup-1.5.5.2.exe'
+$tests = Join-Path $package 'ManagedTests.exe'
+$app = Join-Path $env:ProgramFiles 'Desktop\Desktop.exe'
+$stock = Join-Path $env:ProgramFiles 'RustDesk\RustDesk.exe'
+$component = Join-Path $env:ProgramFiles 'DesktopRemoteManagement\DesktopManager.exe'
+$state = Join-Path $env:ProgramData 'DesktopRemoteManagement'
+if ((Test-Path $app) -or (Test-Path $stock) -or (Test-Path $component) -or (Test-Path $state)) { throw 'Use a clean VM.' }
+function Run-Checked([string]$File,[string]$Arguments,[int]$Timeout=240000) {
+    $process = Start-Process -FilePath $File -ArgumentList $Arguments -PassThru -WindowStyle Hidden
+    if (-not $process.WaitForExit($Timeout)) { throw 'Test child timed out; no competing operation was started.' }
+    if ($process.ExitCode -ne 0) { throw ('Test child failed with exit ' + $process.ExitCode) }
+}
+# Block live traffic before either native application starts. Keep stock and
+# branded identities/configurations separate; no production devices are used.
+$config = "[options]`ncustom-rendezvous-server = '127.0.0.1'`nrelay-server = '127.0.0.1'`napi-server = ''`nallow-auto-update = 'N'`n"
+$profiles = @($env:APPDATA,"$env:WINDIR\ServiceProfiles\LocalService\AppData\Roaming","$env:WINDIR\System32\config\systemprofile\AppData\Roaming","$env:WINDIR\SysWOW64\config\systemprofile\AppData\Roaming",$env:ProgramData)
+foreach($name in @('Desktop','RustDesk')) {
+    foreach($profile in $profiles) {
+        $directory=Join-Path $profile "$name\config"; $null=New-Item -ItemType Directory -Path $directory -Force
+        [IO.File]::WriteAllText((Join-Path $directory "$($name)2.toml"),$config,(New-Object Text.UTF8Encoding($false)))
+    }
+    $null=New-NetFirewallRule -DisplayName "Desktop managed test isolate $name" -Direction Outbound -Action Block -Program (Join-Path $env:ProgramFiles "$name\$name.exe")
+}
+$null=New-NetFirewallRule -DisplayName 'Desktop test isolate manager' -Direction Outbound -Action Block -Program $component
+$null=New-NetFirewallRule -DisplayName 'Desktop test isolate production server' -Direction Outbound -Action Block -RemoteAddress '129.213.53.59'
+$stockSetup=Join-Path $env:RUNNER_TEMP 'stock-fixture.exe'
+Invoke-WebRequest 'https://github.com/rustdesk/rustdesk/releases/download/1.5.5/rustdesk-1.5.5-x86_64.exe' -OutFile $stockSetup -UseBasicParsing
+if((Get-FileHash $stockSetup -Algorithm SHA256).Hash -ine '24102101febd3cecd44a31b015c36221bb21bd5369a580435252b43353888cd9') { throw 'Stock fixture hash mismatch.' }
+Run-Checked $stockSetup '--silent-install'
+$stockHash=(Get-FileHash $stock -Algorithm SHA256).Hash
+Run-Checked $setup '--install-viewer --no-weekly --quiet'
+if(-not(Test-Path $app) -or -not(Test-Path $component)) { throw 'Bundled installation incomplete.' }
+if((Get-Item $app).VersionInfo.ProductVersion -ne '1.5.5.2') { throw 'Installed PE version mismatch.' }
+if((Get-ItemProperty 'HKLM:\SOFTWARE\DesktopRemote\Management').Mode -ne 'viewer') { throw 'Fresh install enabled incoming management.' }
+if(Test-Path (Join-Path $state 'enrollment.dpapi')) { throw 'Viewer was enrolled without consent.' }
+if(Get-Service DesktopRemoteManagement -ErrorAction SilentlyContinue) { throw 'No-weekly viewer unexpectedly started management service.' }
+foreach($shortcut in @("$env:PUBLIC\Desktop\Desktop.lnk","$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Desktop","$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\Desktop Tray.lnk")) { if(Test-Path $shortcut) { throw 'Unexpected shortcut.' } }
+if((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run').'Desktop Tray' -cne ('"'+$app+'" --tray')) { throw 'Visible tray startup missing.' }
+if(-not(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Desktop').UninstallString) { throw 'Windows uninstall missing.' }
+Run-Checked $tests '--pure'
+Run-Checked $tests '--vm-pair'
+# Stop the network transport service while the in-process mock owns check-ins.
+Stop-Service DesktopRemoteManagement -ErrorAction Stop
+Run-Checked $setup '--install-viewer --no-weekly --quiet'
+Stop-Service DesktopRemoteManagement -ErrorAction Stop
+Run-Checked $tests '--vm-remove' 360000
+Run-Checked $tests '--vm-receipt'
+$deadline=[DateTime]::UtcNow.AddSeconds(90)
+while((Test-Path $component) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 2 }
+if(Test-Path $app) { throw 'Native executable remained.' }
+if(Get-Service Desktop -ErrorAction SilentlyContinue) { throw 'Native service remained.' }
+if(Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Desktop') { throw 'Native uninstall entry remained.' }
+if(Test-Path $component) { throw 'Independent reporter cleanup incomplete.' }
+if((Get-FileHash $stock -Algorithm SHA256).Hash -cne $stockHash -or (Get-Service RustDesk).Status -ne 'Running') { throw 'Unrelated stock installation changed.' }
+# Verify standalone Windows uninstall without any portal credential/connection.
+Run-Checked $setup '--install-viewer --no-weekly --quiet'
+Run-Checked $app '--uninstall'
+$deadline=[DateTime]::UtcNow.AddSeconds(90)
+while(((Test-Path $app) -or (Test-Path $component)) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 2 }
+if((Test-Path $app) -or (Test-Path $component)) { throw 'Independent local uninstall incomplete.' }
+@{runner=$env:ImageOS; windows=[Environment]::OSVersion.VersionString; assertions='actual bundled viewer install, explicit mock pairing, binding after same-version update, exact-device native removal, lost receipt retry, stock coexistence, local uninstall'; portal='mock only; real two-account/browser/trash tests pending'; reboot='persisted reporter restart tested; actual OS reboot pending'} | ConvertTo-Json | Set-Content (Join-Path $package 'WindowsResults.json')
+Write-Output 'Disposable Windows lifecycle tests passed; production and real portal were not used.'
