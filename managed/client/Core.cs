@@ -8,6 +8,7 @@ using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
@@ -82,11 +83,12 @@ namespace DesktopRemote.Management
         {
             if (!path.StartsWith("/", StringComparison.Ordinal) || path.Contains("..") || path.Contains("?") || path.Contains("#") || path.Contains("\\"))
                 throw new InvalidOperationException("Invalid managed API path.");
+            using (var deadline = new CancellationTokenSource(client.Timeout))
             using (var request = new HttpRequestMessage(HttpMethod.Post, Product.Portal + Product.Api + path))
             {
                 request.Content = new StringContent(Json.Encode(body), Encoding.UTF8, "application/json");
                 if (!String.IsNullOrEmpty(credential)) request.Headers.Authorization = new AuthenticationHeaderValue(receipt ? "Receipt" : "Bearer", credential);
-                using (var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead))
+                using (var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token))
                 {
                     if ((int)response.StatusCode == 404) throw new InvalidOperationException("The managed preview endpoint is unavailable; this request was not confirmed.");
                     if (!response.IsSuccessStatusCode) throw new InvalidOperationException("Portal request was refused (HTTP " + (int)response.StatusCode + ").");
@@ -96,7 +98,7 @@ namespace DesktopRemote.Management
                     {
                         var buffer = new byte[8192];
                         int count;
-                        while ((count = await input.ReadAsync(buffer, 0, buffer.Length)) != 0)
+                        while ((count = await input.ReadAsync(buffer, 0, buffer.Length, deadline.Token)) != 0)
                         {
                             if (output.Length + count > 131072) throw new InvalidOperationException("Response exceeds the allowed size.");
                             output.Write(buffer, 0, count);

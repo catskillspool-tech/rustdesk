@@ -13,7 +13,26 @@ concurrency:
   group: desktop-managed-review
   cancel-in-progress: true
 jobs:
+  contract:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Compile management sources and exercise mock contract
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $null=New-Item -ItemType Directory managed/obj -Force
+          'namespace DesktopRemote.Management { internal static class BuildInfo { internal const string Version="1.5.5.2"; internal const string NativePayloadHash="compile-only-no-payload"; } }' | Set-Content managed/obj/BuildInfo.cs
+          $sources=@(Get-ChildItem managed/client/*.cs | ForEach-Object FullName)+(Resolve-Path managed/obj/BuildInfo.cs).Path+(Resolve-Path managed/tests/ManagedTests.cs).Path
+          & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /warnaserror+ /target:exe /main:DesktopRemote.Management.ManagedTests /out:managed/obj/ManagedTests.exe /r:System.Net.Http.dll /r:System.Web.Extensions.dll /r:System.Security.dll /r:System.ServiceProcess.dll /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll @sources
+          if($LASTEXITCODE) { throw 'Management compile failed.' }
+          ./managed/obj/ManagedTests.exe --pure
+          if($LASTEXITCODE) { throw 'Contract assertions failed.' }
   package:
+    needs: contract
     runs-on: windows-2022
     timeout-minutes: 180
     steps:

@@ -69,6 +69,9 @@ management protocol 2, capabilities actually supported, and installation hash.
 Use the server's receipt time for last_seen/online status. Keep notes, edit,
 copy ID and reconnect attached to the same row across updates. A manually
 entered ID is never promoted to verified by a UI action.
+The service checks in every three minutes while running, retrying after offline
+failures. Choose and document an online grace interval appropriate to that
+cadence (for example eight minutes); do not reuse a shorter legacy agent timeout.
 `id_verified` means the paired native executable reported its own ID; it does
 not imply that rendezvous is reachable. Display `rendezvous_key_confirmed`
 separately from agent heartbeat, and do not claim remote connection readiness
