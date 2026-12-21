@@ -151,6 +151,28 @@ protected removal binding only after an approved installation is verified.
 No Windows security policy is relaxed. A publisher-signed manifest is not a
 Windows Authenticode signature.
 
+The existing feed envelope has exactly two lowercase fields, `payload` and
+`signature`, each standard padded Base64. Verify RSA PKCS#1 v1.5 with SHA-256
+over the decoded payload's exact UTF-8 bytes before interpreting it. Do not
+reserialize JSON before verification. The payload uses these exact names:
+
+```json
+{"Product":"DesktopRemote","Format":1,"Version":"1.5.5.3","DownloadUrl":"https://bungalowportal.com/desktop/updates/desktop-remote/DesktopRemote-Setup-1.5.5.3.exe","Bytes":123456,"Sha256":"REPLACE_WITH_64_HEX_DIGITS_OF_FINAL_EXE","Published":"2026-12-21T00:00:00Z"}
+```
+
+This is an unsigned schema example, not a release. Hash the final installer
+bytes after any optional Windows signing, then have the publisher's established
+tool sign the payload with the existing private key. Keep that key on the
+publishing PC. The independently checked, publisher-confirmed SPKI SHA-256 is
+`c44ed618bd08a045a39accb70555d7051fcb064f844a74b904a1863a4ac5ccea`.
+Unknown/duplicate fields, altered signatures, wrong products/URLs, downgrades,
+wrong sizes/hashes and incompatible PE metadata are not accepted.
+
+The review retains the existing release-channel URLs; it does not publish to
+them. Agree a separate preview feed/build origin before the real signed preview
+update test. Do not loosen the origin check or publish a test into production
+to get that test to pass. Real signed preview update verification is pending.
+
 ## Compatibility
 
 | Client | Native launch | Pairing/status | Removal | Update source |
