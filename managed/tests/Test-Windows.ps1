@@ -38,7 +38,15 @@ function Wait-Fixture([string]$File,[string]$Name) {
 }
 function Run-SystemTest([string]$Arguments) {
     $taskName='DesktopDisposableMockRemoval'
-    $action=New-ScheduledTaskAction -Execute $tests -Argument $Arguments
+    if($Arguments -notin @('--vm-remove','--vm-result-retry','--vm-receipt')) {throw 'Unknown disposable SYSTEM test.'}
+    $systemScript=Join-Path $package 'Run-SystemFixture.ps1'
+    @"
+`$env:GITHUB_ACTIONS='true'
+`$env:RUNNER_ENVIRONMENT='github-hosted'
+& '$($tests.Replace("'","''"))' '$Arguments'
+exit `$LASTEXITCODE
+"@ | Set-Content -LiteralPath $systemScript
+    $action=New-ScheduledTaskAction -Execute (Join-Path $PSHOME 'powershell.exe') -Argument ('-NoProfile -NonInteractive -File "'+$systemScript+'"')
     $principal=New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
     $null=Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Force
     try {

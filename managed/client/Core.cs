@@ -255,12 +255,17 @@ namespace DesktopRemote.Management
             while (elapsed.ElapsedMilliseconds < timeout)
             {
                 var installing = false;
-                using (var query = new ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE Name='Desktop.exe'"))
+                using (var query = new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name='Desktop.exe'"))
                 using (var processes = query.Get())
                     foreach (ManagementObject process in processes)
                     {
                         var command = process["CommandLine"] as string;
-                        if (command == null) throw new InvalidOperationException("A native process could not be inspected; installation completion was not confirmed.");
+                        if (command == null)
+                        {
+                            try { using (var existing = Process.GetProcessById(Convert.ToInt32(process["ProcessId"]))) if (existing.HasExited) continue; }
+                            catch (ArgumentException) { continue; }
+                            throw new InvalidOperationException("A native process could not be inspected; installation completion was not confirmed.");
+                        }
                         if (command.TrimEnd().EndsWith(" " + arguments, StringComparison.Ordinal)) installing = true;
                     }
                 if (!installing) return;

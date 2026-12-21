@@ -3,6 +3,17 @@ $ErrorActionPreference='Stop'
 if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable Windows runner required.' }
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class DisposableApprovalPointer {
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left,Top,Right,Bottom; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr handle,out Rect rect);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr handle);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
+}
+'@
 $app=Join-Path $env:ProgramFiles 'Desktop\Desktop.exe'
 $stock=Join-Path $env:ProgramFiles 'RustDesk\RustDesk.exe'
 $hash=(Get-FileHash $app -Algorithm SHA256).Hash
@@ -19,6 +30,21 @@ do {
             if($button.Current.Name -ceq 'Accept') {
                 $invoke=$button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
                 $invoke.Invoke(); $accepted=$true; break
+            }
+        }
+        # Flutter's stock approval window may omit accessibility semantics.
+        # This exact 100%-DPI layout was observed in the disposable screenshot:
+        # Accept is 75px from the left and 31px above the bottom. Refuse other
+        # layouts, titles or executable paths rather than guessing coordinates.
+        if(-not $accepted -and $process.MainWindowTitle -match '^\d+ - RustDesk$') {
+            $rect=New-Object DisposableApprovalPointer+Rect
+            if([DisposableApprovalPointer]::GetWindowRect($process.MainWindowHandle,[ref]$rect) -and ($rect.Right-$rect.Left) -eq 285 -and ($rect.Bottom-$rect.Top) -eq 482) {
+                $null=[DisposableApprovalPointer]::SetForegroundWindow($process.MainWindowHandle)
+                $null=[DisposableApprovalPointer]::SetCursorPos($rect.Left+75,$rect.Bottom-31)
+                [DisposableApprovalPointer]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+                [DisposableApprovalPointer]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+                $accepted=$true
+                Write-Output 'Clicked the visible stock Accept button in the observed disposable approval layout.'
             }
         }
         if($accepted) { break }
