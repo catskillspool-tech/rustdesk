@@ -107,8 +107,17 @@ jobs:
           if ($LASTEXITCODE) { throw 'Packaging failed' }
           $version = (Get-Item DesktopRemote-Setup-1.5.5.1.exe).VersionInfo
           if ($version.ProductName -ne 'Desktop' -or $version.ProductVersion -ne '1.5.5.1') { throw 'Incorrect setup resources' }
-          Copy-Item LICENSE LICENSE-Desktop.txt
+          Copy-Item LICENCE LICENSE-Desktop.txt
           Get-FileHash DesktopRemote-Setup-1.5.5.1.exe -Algorithm SHA256 | Format-List | Out-File Desktop-SHA256.txt
+      - name: Retain compiled setup for isolated test diagnostics
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: Desktop-Windows-unverified-1.5.5.1
+          path: |
+            DesktopRemote-Setup-1.5.5.1.exe
+            Desktop-SHA256.txt
+            LICENSE-Desktop.txt
+          if-no-files-found: error
       - name: Verify real install and authorized removal on disposable runner
         shell: powershell
         run: |
