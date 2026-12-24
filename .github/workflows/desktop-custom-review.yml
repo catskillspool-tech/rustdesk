@@ -1,0 +1,174 @@
+name: Desktop Custom - Build for review
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: desktop-custom-manual-review
+  cancel-in-progress: false
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - id: source
+        name: Freeze the current Desktop Custom revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          if [[ "$GITHUB_REF" != refs/heads/master ]]; then
+            echo "::error::Select master in Run workflow. The build reads desktop-custom-r2 automatically."
+            exit 1
+          fi
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/desktop-custom-r2" --jq .object.sha)
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Building desktop-custom-r2 at $sha" >> "$GITHUB_STEP_SUMMARY"
+  contract:
+    needs: resolve
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - name: Compile management sources and exercise mock contract
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $null=New-Item -ItemType Directory managed/obj -Force
+          'namespace DesktopRemote.Management { internal static class BuildInfo { internal const string Version="1.5.5.2"; internal const string NativePayloadHash="compile-only-no-payload"; } }' | Set-Content managed/obj/BuildInfo.cs
+          $sources=@(Get-ChildItem managed/client/*.cs | ForEach-Object FullName)+(Resolve-Path managed/obj/BuildInfo.cs).Path+(Resolve-Path managed/tests/ManagedTests.cs).Path
+          & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /warnaserror+ /target:exe /main:DesktopRemote.Management.ManagedTests /out:managed/obj/ManagedTests.exe /r:System.Net.Http.dll /r:System.Web.Extensions.dll /r:System.Security.dll /r:System.ServiceProcess.dll /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll @sources
+          if($LASTEXITCODE) { throw 'Management compile failed.' }
+          ./managed/obj/ManagedTests.exe --pure
+          if($LASTEXITCODE) { throw 'Contract assertions failed.' }
+  package:
+    needs: [resolve, contract]
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: Desktop-managed-native-1.5.5.2
+          path: managed/native
+          github-token: ${{ github.token }}
+          run-id: 50744354541
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: Desktop-Windows-review-1.5.5.1
+          path: managed/legacy
+          github-token: ${{ github.token }}
+          run-id: 50724093713
+      - name: Check native provenance and compile complete installer
+        shell: powershell
+        env:
+          WRAPPER_COMMIT: ${{ needs.resolve.outputs.sha }}
+          NATIVE_COMMIT: dad7bdc65c8491a0a979b21c50f4c292971ae356
+        run: |
+          $ErrorActionPreference='Stop'
+          $changes = git diff --name-only $env:NATIVE_COMMIT HEAD -- src libs flutter res Cargo.toml Cargo.lock build.py build.rs
+          if($LASTEXITCODE -or $changes) { throw 'Native inputs changed after the selected payload was built.' }
+          $provenance=Get-Content managed/native/NativeSource.json -Raw | ConvertFrom-Json
+          if($provenance.commit -ne $env:NATIVE_COMMIT -or $provenance.version -ne '1.5.5.2') { throw 'Wrong native provenance.' }
+          if((Get-FileHash managed/native/DesktopPayload-Setup-1.5.5.2.exe -Algorithm SHA256).Hash -ine $provenance.sha256) { throw 'Native payload hash mismatch.' }
+          ./managed/build.ps1 -NativePayload ./managed/native/DesktopPayload-Setup-1.5.5.2.exe
+          if((Get-FileHash managed/legacy/DesktopRemote-Setup-1.5.5.1.exe -Algorithm SHA256).Hash -ine '80b826c6ee7d1abbb2fd974af40f8fccf31d7b3f5e8269e1d3e141329adc67dd') { throw 'Reviewed legacy fixture hash mismatch.' }
+          Copy-Item managed/legacy/DesktopRemote-Setup-1.5.5.1.exe managed/bin/LegacySetup.exe
+          ./managed/bin/ManagedTests.exe --pure
+          if($LASTEXITCODE) { throw 'Managed contract tests failed.' }
+          Copy-Item managed/native/NativeSource.json managed/bin/
+          @{wrapper_commit=$env:WRAPPER_COMMIT;native_commit=$env:NATIVE_COMMIT} | ConvertTo-Json | Set-Content managed/bin/Source.json
+          Get-Content managed/bin/Package.json
+          Get-Content managed/bin/Source.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: Desktop-managed-candidate
+          retention-days: 2
+          path: managed/bin/
+          if-no-files-found: error
+  windows:
+    needs: [resolve, package]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: Desktop-managed-candidate
+          path: managed/bin
+      - name: Actual bundled lifecycle with mock portal only
+        shell: powershell
+        run: ./managed/tests/Test-Windows.ps1 -PackageDirectory ./managed/bin
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: Desktop-managed-results-${{ matrix.os }}
+          path: |
+            managed/bin/WindowsResults.json
+            managed/bin/screenshots/
+  verified:
+    needs: [resolve, package, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: Desktop-managed-candidate
+          path: package
+      - name: Verify the review package before storing it
+        env:
+          SOURCE_SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          cd package
+          python3 - <<'PYTHON'
+          import hashlib, json, os, pathlib
+          def read(name):
+              return json.loads(pathlib.Path(name).read_text(encoding='utf-8-sig'))
+          installer = pathlib.Path('Desktop-Custom-Review-1.5.5.2-R2.exe')
+          metadata = read('Package.json')
+          source = read('Source.json')
+          native = read('NativeSource.json')
+          digest = hashlib.sha256(installer.read_bytes()).hexdigest()
+          if not (source['wrapper_commit'] == os.environ['SOURCE_SHA']
+                  and source['native_commit'] == native['commit'] == 'dad7bdc65c8491a0a979b21c50f4c292971ae356'
+                  and metadata['product_version'] == native['version'] == '1.5.5.2'
+                  and metadata['product'] == 'DesktopRemote' and metadata['revision'] == 'R2'
+                  and metadata['bytes'] == installer.stat().st_size > 0
+                  and metadata['sha256'] == digest and pathlib.Path('LICENSE-Desktop.txt').is_file()):
+              raise SystemExit('Review package or source mismatch')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              print('Desktop Custom R2 1.5.5.2 — review only. No weekly update published.', file=summary)
+              print('\nInstaller SHA-256 ' + digest, file=summary)
+          PYTHON
+      - id: review
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: Desktop-Custom-R2-review
+          retention-days: 90
+          path: |
+            package/Desktop-Custom-Review-1.5.5.2-R2.exe
+            package/Package.json
+            package/Source.json
+            package/NativeSource.json
+            package/LICENSE-Desktop.txt
+          if-no-files-found: error
+      - name: Link to the tested download
+        env:
+          LINK: ${{ steps.review.outputs.artifact-url }}
+        run: echo "[Download Desktop Custom review package]($LINK)" >> "$GITHUB_STEP_SUMMARY"
