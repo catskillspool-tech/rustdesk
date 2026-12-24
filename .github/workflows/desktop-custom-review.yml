@@ -20,13 +20,13 @@ jobs:
         run: |
           set -eu
           if [[ "$GITHUB_REF" != refs/heads/master ]]; then
-            echo "::error::Select master in Run workflow. The build reads desktop-custom-r2 automatically."
+            echo "::error::Select master in Run workflow. The build reads desktop-custom-r3 automatically."
             exit 1
           fi
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/desktop-custom-r2" --jq .object.sha)
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/desktop-custom-r3" --jq .object.sha)
           [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "Building desktop-custom-r2 at $sha" >> "$GITHUB_STEP_SUMMARY"
+          echo "Building desktop-custom-r3 at $sha" >> "$GITHUB_STEP_SUMMARY"
   contract:
     needs: resolve
     runs-on: windows-2022
@@ -140,29 +140,33 @@ jobs:
           import hashlib, json, os, pathlib
           def read(name):
               return json.loads(pathlib.Path(name).read_text(encoding='utf-8-sig'))
-          installer = pathlib.Path('Desktop-Custom-Review-1.5.5.2-R2.exe')
+          installer = pathlib.Path('Desktop-Custom-Review-1.5.5.2-R3.exe')
           metadata = read('Package.json')
           source = read('Source.json')
           native = read('NativeSource.json')
           digest = hashlib.sha256(installer.read_bytes()).hexdigest()
+          launcher = pathlib.Path('Desktop-Custom-R3.bat').read_text(encoding='ascii')
+          if digest not in launcher.lower() or installer.name not in launcher:
+              raise SystemExit('Launcher and installer mismatch')
           if not (source['wrapper_commit'] == os.environ['SOURCE_SHA']
                   and source['native_commit'] == native['commit'] == 'dad7bdc65c8491a0a979b21c50f4c292971ae356'
                   and metadata['product_version'] == native['version'] == '1.5.5.2'
-                  and metadata['product'] == 'DesktopRemote' and metadata['revision'] == 'R2'
+                  and metadata['product'] == 'DesktopRemote' and metadata['revision'] == 'R3'
                   and metadata['bytes'] == installer.stat().st_size > 0
                   and metadata['sha256'] == digest and pathlib.Path('LICENSE-Desktop.txt').is_file()):
               raise SystemExit('Review package or source mismatch')
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
-              print('Desktop Custom R2 1.5.5.2 — review only. No weekly update published.', file=summary)
+              print('Desktop Custom R3 1.5.5.2 — review only. No weekly update published.', file=summary)
               print('\nInstaller SHA-256 ' + digest, file=summary)
           PYTHON
       - id: review
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: Desktop-Custom-R2-review
+          name: Desktop-Custom-R3-review
           retention-days: 90
           path: |
-            package/Desktop-Custom-Review-1.5.5.2-R2.exe
+            package/Desktop-Custom-Review-1.5.5.2-R3.exe
+            package/Desktop-Custom-R3.bat
             package/Package.json
             package/Source.json
             package/NativeSource.json
