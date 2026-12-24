@@ -122,7 +122,7 @@ namespace DesktopRemote.Management
         internal SetupWindow()
         {
             Outcome = 1602;
-            Text = "Desktop " + BuildInfo.Version + " — Desktop Custom R2 setup";
+            Text = "Desktop " + BuildInfo.Version + " — Desktop Custom R3 setup";
             AutoScaleMode = AutoScaleMode.Dpi; Size = new Size(720, 570); MinimumSize = Size; StartPosition = FormStartPosition.CenterScreen;
             var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(26) };
             using (var input = new MemoryStream(Setup.Resource("Logo")))

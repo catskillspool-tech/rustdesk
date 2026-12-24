@@ -1,8 +1,8 @@
-name: Desktop managed installer review
+name: Desktop Custom R3 interactive review
 on:
   workflow_dispatch:
   push:
-    branches: [desktop-custom-r2]
+    branches: [desktop-custom-r3]
     paths:
       - 'managed/**'
       - '.github/workflows/desktop-managed-installer.yml'
@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: desktop-custom-r2-review
+  group: desktop-custom-r3-review
   cancel-in-progress: true
 jobs:
   contract:
@@ -33,6 +33,8 @@ jobs:
           if($LASTEXITCODE) { throw 'Contract assertions failed.' }
   package:
     needs: contract
+    outputs:
+      sha: ${{ steps.build.outputs.sha }}
     runs-on: windows-2022
     timeout-minutes: 180
     steps:
@@ -52,7 +54,8 @@ jobs:
           path: managed/legacy
           github-token: ${{ github.token }}
           run-id: 50724093713
-      - name: Check native provenance and compile complete installer
+      - id: build
+        name: Check native provenance and compile complete installer
         shell: powershell
         env:
           NATIVE_COMMIT: dad7bdc65c8491a0a979b21c50f4c292971ae356
@@ -70,6 +73,7 @@ jobs:
           if($LASTEXITCODE) { throw 'Managed contract tests failed.' }
           Copy-Item managed/native/NativeSource.json managed/bin/
           @{wrapper_commit=$env:GITHUB_SHA;native_commit=$env:NATIVE_COMMIT} | ConvertTo-Json | Set-Content managed/bin/Source.json
+          "sha=$((Get-Content managed/bin/Package.json -Raw | ConvertFrom-Json).sha256)" >> $env:GITHUB_OUTPUT
           Get-Content managed/bin/Package.json
           Get-Content managed/bin/Source.json
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -105,6 +109,7 @@ jobs:
             managed/bin/WindowsResults.json
             managed/bin/screenshots/
   verified:
+    name: Verify R3 ${{ needs.package.outputs.sha }}
     needs: [package, windows]
     runs-on: ubuntu-24.04
     steps:
@@ -112,11 +117,18 @@ jobs:
         with:
           name: Desktop-managed-candidate
           path: package
+      - name: Verify installer and launcher binding
+        run: |
+          cd package
+          digest=$(sha256sum Desktop-Custom-Review-1.5.5.2-R3.exe | cut -d' ' -f1)
+          grep -qi "$digest" Desktop-Custom-R3.bat
+          echo "Installer SHA-256 $digest" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: Desktop-Custom-R2-review
+          name: Desktop-Custom-R3-review
           path: |
-            package/Desktop-Custom-Review-1.5.5.2-R2.exe
+            package/Desktop-Custom-Review-1.5.5.2-R3.exe
+            package/Desktop-Custom-R3.bat
             package/Package.json
             package/Source.json
             package/NativeSource.json

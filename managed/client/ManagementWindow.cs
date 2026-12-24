@@ -136,6 +136,7 @@ namespace DesktopRemote.Management
         private readonly Button approve = new Button { Text = "Approve on this PC", AutoSize = true, Enabled = false };
         private readonly Timer timer = new Timer();
         private bool busy;
+        private readonly Button localPasswordButton;
         internal ManagementWindow(IPortal transport)
         {
             portal = transport;
@@ -147,6 +148,10 @@ namespace DesktopRemote.Management
             panel.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(650, 0), Text = "Installing the viewer does not pair this PC or grant incoming management. Pairing needs portal approval and a separate approval here. Connection notices and Windows uninstall remain available." });
             panel.Controls.Add(details); panel.Controls.Add(consent); panel.Controls.Add(weekly);
             var buttons = new FlowLayoutPanel { AutoSize = true }; buttons.Controls.Add(begin); buttons.Controls.Add(open); buttons.Controls.Add(approve); panel.Controls.Add(buttons); panel.Controls.Add(status); Controls.Add(panel);
+            var generate = new Button { Text = "Generate local password", AutoSize = true, Visible = false };
+            generate.Click += (s, e) => LocalPassword.Show(this);
+            panel.Controls.Add(generate);
+            localPasswordButton = generate;
             weekly.Checked = WeeklyUpdates.Enabled;
             weekly.CheckedChanged += (sender, args) => {
                 try { WeeklyUpdates.Set(weekly.Checked); if (weekly.Checked) Services.EnsureManager(); }
@@ -161,7 +166,7 @@ namespace DesktopRemote.Management
             var current = Storage.Enrollment();
             if (current != null)
             {
-                details.Text = Describe(current);
+                details.Text = Describe(current); localPasswordButton.Visible = current.Activated;
                 begin.Enabled = false;
                 heading.Text = current.Activated ? "This computer is paired" : "Activation needs attention";
                 status.Text = current.Activated ? "The existing enrollment and permissions were retained." : "The previous activation is incomplete. Keep its protected credential and review the portal result before starting another pairing.";
@@ -208,7 +213,7 @@ namespace DesktopRemote.Management
             {
                 var enrollment = await pairing.Complete(consent.Checked);
                 await Activation.Finish(portal, enrollment);
-                heading.Text = "Pairing confirmed"; details.Text = Describe(enrollment);
+                heading.Text = "Pairing confirmed"; details.Text = Describe(enrollment); localPasswordButton.Visible = true;
                 status.Text = "The portal confirmed this exact device and its actual ID. You can close this window. The management service reports real check-ins.";
             }
             catch (Exception error) { status.Text = error.Message; }

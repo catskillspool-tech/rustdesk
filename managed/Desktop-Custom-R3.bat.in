@@ -1,0 +1,40 @@
+@echo off
+setlocal DisableDelayedExpansion
+color 1F
+title Desktop Custom R3 - Windows test setup
+echo Desktop Custom R3 - Windows preview
+echo.
+echo This unsigned test installer is for a spare Windows PC only.
+echo Pairing requires approval here and in Desktop preview.
+echo Each new session requires local approval on a fresh installation.
+echo.
+set "R3_FILE=%~dp0Desktop-Custom-Review-1.5.5.2-R3.exe"
+if not exist "%R3_FILE%" goto missing
+echo Checking installer SHA-256...
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; if ((Get-FileHash -LiteralPath $env:R3_FILE -Algorithm SHA256).Hash -ine '@SHA256@') {exit 1}"
+if errorlevel 1 goto failed
+echo [OK] Installer matches this review build.
+if /i "%~1"=="--verify-only" exit /b 0
+echo Choose Add this computer in setup for pairing.
+echo After approval, Generate local password is optional. Set it manually in Security.
+"%SystemRoot%\System32\choice.exe" /C YN /M "Open the interactive Desktop Custom installer"
+if not "%errorlevel%"=="1" exit /b 1602
+start "" /wait "%R3_FILE%"
+set "result=%errorlevel%"
+if "%result%"=="0" echo [OK] Local pairing verified. Check the PC status in Desktop preview.
+if "%result%"=="10" echo Viewer installed only. This computer is not paired.
+if "%result%"=="20" echo Pairing incomplete. Review Desktop management.
+if "%result%"=="30" echo Previous version restored. Review the installation.
+if "%result%"=="1602" echo Setup cancelled.
+echo Setup exit code %result%
+pause
+exit /b %result%
+:missing
+echo Extract the entire ZIP first. Keep the BAT and EXE together.
+goto stop
+:failed
+echo Verification failed. Do not run this installer.
+:stop
+if /i "%~1"=="--verify-only" exit /b 1
+pause
+exit /b 1

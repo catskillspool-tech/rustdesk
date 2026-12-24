@@ -2,7 +2,19 @@ param([Parameter(Mandatory=$true)][string]$PackageDirectory)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable GitHub Windows runner required.' }
 $package = (Resolve-Path -LiteralPath $PackageDirectory).Path
-$setup = Join-Path $package 'Desktop-Custom-Review-1.5.5.2-R2.exe'
+$setup = Join-Path $package 'Desktop-Custom-Review-1.5.5.2-R3.exe'
+$launcher = Join-Path $package 'Desktop-Custom-R3.bat'
+& $launcher --verify-only
+if ($LASTEXITCODE -ne 0) { throw 'Review launcher verification failed.' }
+$fixture = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'bad-r3')
+Copy-Item $launcher $fixture.FullName
+$copy = Join-Path $fixture.FullName 'Desktop-Custom-R3.bat'
+& $copy --verify-only
+if ($LASTEXITCODE -ne 1) { throw 'Missing EXE accepted.' }
+Set-Content (Join-Path $fixture.FullName (Split-Path $setup -Leaf)) 'changed'
+& $copy --verify-only
+if ($LASTEXITCODE -ne 1) { throw 'Changed EXE accepted.' }
+$global:LASTEXITCODE=0
 $tests = Join-Path $package 'ManagedTests.exe'
 $app = Join-Path $env:ProgramFiles 'Desktop\Desktop.exe'
 $stock = Join-Path $env:ProgramFiles 'RustDesk\RustDesk.exe'

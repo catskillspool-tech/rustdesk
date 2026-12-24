@@ -56,6 +56,9 @@ namespace DesktopRemote.Management
         }
         private static async Task Pure()
         {
+            var samples = Enumerable.Range(0, 1000).Select(i => LocalPassword.Generate()).ToArray();
+            Assert(samples.All(v => v.Length == 24 && v.All(c => LocalPassword.Alphabet.Contains(c))), "Local password length and alphabet");
+            Assert(samples.Distinct().Count() == samples.Length, "Independent local suggestions");
             var grants = new[]{"status","native_connect","updates","uninstall"};
             Assert(!Agent.Capabilities(null,true,true,true).Any(),"missing grant");
             Assert(Agent.Capabilities(new[]{"status"},true,true,true).SequenceEqual(new[]{"status"}),"no implicit management permissions");

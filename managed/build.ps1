@@ -17,7 +17,7 @@ $hash = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash.ToLowerInvar
 if ($Version -ne '1.5.5.2' -or $hash -ne 'b2f95eb398e671abe5d18ded2fe3d7c0706cdf3c2842a214e1648ba2851aadf0') { throw 'Unexpected review payload. Requalify before changing this pin.' }
 @"
 using System.Reflection;
-[assembly: AssemblyTitle("Desktop Custom - interactive review R2")]
+[assembly: AssemblyTitle("Desktop Custom - interactive review R3")]
 [assembly: AssemblyProduct("Desktop")]
 [assembly: AssemblyCompany("Desktop project")]
 [assembly: AssemblyVersion("$Version")]
@@ -38,7 +38,7 @@ $common += '/win32icon:' + $icon
 $manager = Join-Path $output 'DesktopManager.exe'
 & $csc @common /target:winexe /main:DesktopRemote.Management.ManagerProgram ('/out:' + $manager) @sources
 if ($LASTEXITCODE) { throw 'Management compilation failed.' }
-$setup = Join-Path $output "Desktop-Custom-Review-$Version-R2.exe"
+$setup = Join-Path $output "Desktop-Custom-Review-$Version-R3.exe"
 $resources = @(('/resource:' + $payload + ',DesktopPayload'),('/resource:' + $manager + ',DesktopManager'),('/resource:' + (Join-Path $root 'LICENCE') + ',License'),('/resource:' + (Join-Path $root 'res\desktop-logo-original.png') + ',Logo'))
 & $csc @common /target:winexe /main:DesktopRemote.Management.SetupProgram ('/out:' + $setup) @resources @sources
 if ($LASTEXITCODE) { throw 'Setup compilation failed.' }
@@ -54,6 +54,10 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-host
     & $csc @common /target:exe /main:DesktopRemote.Management.ManagedTests ('/out:' + (Join-Path $output 'ManagedTests.exe')) @resources @sources (Join-Path $PSScriptRoot 'tests\ManagedTests.cs')
     if ($LASTEXITCODE) { throw 'VM fixture compilation failed.' }
 }
-@{revision='R2';product='DesktopRemote'; architecture='x64'; product_version=$Version; sha256=(Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant(); bytes=(Get-Item $setup).Length; windows_signature=(Get-AuthenticodeSignature $setup).Status.ToString(); native_sha256=$hash; management_sha256=(Get-FileHash $manager -Algorithm SHA256).Hash.ToLowerInvariant()} | ConvertTo-Json | Set-Content (Join-Path $output 'Package.json')
+@{revision='R3';product='DesktopRemote'; architecture='x64'; product_version=$Version; sha256=(Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant(); bytes=(Get-Item $setup).Length; windows_signature=(Get-AuthenticodeSignature $setup).Status.ToString(); native_sha256=$hash; management_sha256=(Get-FileHash $manager -Algorithm SHA256).Hash.ToLowerInvariant()} | ConvertTo-Json | Set-Content (Join-Path $output 'Package.json')
 Copy-Item -LiteralPath (Join-Path $root 'LICENCE') -Destination (Join-Path $output 'LICENSE-Desktop.txt')
 Write-Output 'Built self-contained managed preview installer. No installer was executed.'
+
+$bat = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'Desktop-Custom-R3.bat.in')
+$bat = $bat.Replace('@SHA256@',(Get-FileHash $setup -Algorithm SHA256).Hash)
+[IO.File]::WriteAllText((Join-Path $output 'Desktop-Custom-R3.bat'), ($bat -replace '\r?\n', "`r`n"), [Text.Encoding]::ASCII)
