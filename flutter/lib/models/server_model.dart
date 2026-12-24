@@ -148,6 +148,8 @@ class ServerModel with ChangeNotifier {
       _hideCm = false;
     }
     */
+    hideCm = option2bool(
+        'allow-hide-cm', bind.mainGetOptionSync(key: 'allow-hide-cm'));
 
     timerCallback() async {
       final connectionStatus =
@@ -242,6 +244,19 @@ class ServerModel with ChangeNotifier {
       hideCm = false;
     }
     */
+    final newHideCm = option2bool(
+        'allow-hide-cm', await bind.mainGetOption(key: 'allow-hide-cm'));
+    if (hideCm != newHideCm) {
+      hideCm = newHideCm;
+      if (desktopType == DesktopType.cm) {
+        if (hideCm) {
+          await hideCmWindow();
+        } else {
+          await showCmWindow();
+        }
+      }
+      update = true;
+    }
     if (_approveMode != approveMode) {
       _approveMode = approveMode;
       update = true;
