@@ -2,7 +2,7 @@ name: Desktop managed installer review
 on:
   workflow_dispatch:
   push:
-    branches: [desktop-managed-preview-1552]
+    branches: [desktop-custom-r2]
     paths:
       - 'managed/**'
       - '.github/workflows/desktop-managed-installer.yml'
@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: desktop-managed-review
+  group: desktop-custom-r2-review
   cancel-in-progress: true
 jobs:
   contract:
@@ -40,27 +40,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Wait for native payload from this branch
-        id: native
-        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea9
-        with:
-          script: |
-            for (let attempt=0; attempt<300; attempt++) {
-              const response=await github.rest.actions.listWorkflowRuns({...context.repo,workflow_id:'desktop-managed-native.yml',branch:'desktop-managed-preview-1552',per_page:1});
-              const run=response.data.workflow_runs[0];
-              if(run && run.status==='completed') {
-                if(run.conclusion!=='success') throw new Error('Native build failed; no managed installer can be delivered.');
-                core.setOutput('run',String(run.id)); core.setOutput('commit',run.head_sha); return;
-              }
-              await new Promise(resolve=>setTimeout(resolve,30000));
-            }
-            throw new Error('Native payload not ready within this review build.');
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: Desktop-managed-native-1.5.5.2
           path: managed/native
           github-token: ${{ github.token }}
-          run-id: ${{ steps.native.outputs.run }}
+          run-id: 50744354541
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: Desktop-Windows-review-1.5.5.1
@@ -70,11 +55,11 @@ jobs:
       - name: Check native provenance and compile complete installer
         shell: powershell
         env:
-          NATIVE_COMMIT: ${{ steps.native.outputs.commit }}
+          NATIVE_COMMIT: dad7bdc65c8491a0a979b21c50f4c292971ae356
         run: |
           $ErrorActionPreference='Stop'
           $changes = git diff --name-only $env:NATIVE_COMMIT HEAD -- src libs flutter res Cargo.toml Cargo.lock build.py build.rs
-          if($changes) { throw 'Native inputs changed after the selected payload was built.' }
+          if($LASTEXITCODE -or $changes) { throw 'Native inputs changed after the selected payload was built.' }
           $provenance=Get-Content managed/native/NativeSource.json -Raw | ConvertFrom-Json
           if($provenance.commit -ne $env:NATIVE_COMMIT -or $provenance.version -ne '1.5.5.2') { throw 'Wrong native provenance.' }
           if((Get-FileHash managed/native/DesktopPayload-Setup-1.5.5.2.exe -Algorithm SHA256).Hash -ine $provenance.sha256) { throw 'Native payload hash mismatch.' }
@@ -90,6 +75,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: Desktop-managed-candidate
+          retention-days: 2
           path: managed/bin/
           if-no-files-found: error
   windows:
@@ -128,9 +114,9 @@ jobs:
           path: package
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: Desktop-managed-review-1.5.5.2
+          name: Desktop-Custom-R2-review
           path: |
-            package/DesktopRemote-Setup-1.5.5.2.exe
+            package/Desktop-Custom-Review-1.5.5.2-R2.exe
             package/Package.json
             package/Source.json
             package/NativeSource.json

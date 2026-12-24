@@ -75,8 +75,8 @@ namespace DesktopRemote.Management
             permissions = ((IEnumerable)items).Cast<object>().Select(item => item as string).ToArray();
             if (permissions.Length == 0 || permissions.Distinct().Count() != permissions.Length || permissions.Any(item => item == null || !Product.Permissions.Contains(item)) || !permissions.Contains("status"))
                 throw new InvalidOperationException("Unsupported management permissions; unattended access is not granted by this pairing flow.");
-            if (!permissions.Contains("native_connect") && !permissions.Contains("browser_connect"))
-                throw new InvalidOperationException("This incoming-client pairing needs explicit native or browser connection permission. A status-only grant cannot enable incoming access.");
+            if (!permissions.Contains("native_connect"))
+                throw new InvalidOperationException("This incoming-client pairing needs explicit native connection permission. A status-only grant cannot enable incoming access.");
             approval = reply;
             State = "approved";
             return State;

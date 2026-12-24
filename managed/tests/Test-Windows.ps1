@@ -2,7 +2,7 @@ param([Parameter(Mandatory=$true)][string]$PackageDirectory)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable GitHub Windows runner required.' }
 $package = (Resolve-Path -LiteralPath $PackageDirectory).Path
-$setup = Join-Path $package 'DesktopRemote-Setup-1.5.5.2.exe'
+$setup = Join-Path $package 'Desktop-Custom-Review-1.5.5.2-R2.exe'
 $tests = Join-Path $package 'ManagedTests.exe'
 $app = Join-Path $env:ProgramFiles 'Desktop\Desktop.exe'
 $stock = Join-Path $env:ProgramFiles 'RustDesk\RustDesk.exe'
@@ -83,6 +83,8 @@ $null=New-NetFirewallRule -DisplayName 'Desktop test isolate production server' 
 $stockSetup=Join-Path $env:RUNNER_TEMP 'stock-fixture.exe'
 Invoke-WebRequest 'https://github.com/rustdesk/rustdesk/releases/download/1.5.5/rustdesk-1.5.5-x86_64.exe' -OutFile $stockSetup -UseBasicParsing
 if((Get-FileHash $stockSetup -Algorithm SHA256).Hash -ine '24102101febd3cecd44a31b015c36221bb21bd5369a580435252b43353888cd9') { throw 'Stock fixture hash mismatch.' }
+$invalid = Start-Process -FilePath $setup -ArgumentList '--quiet' -PassThru -WindowStyle Hidden
+if (-not $invalid.WaitForExit(30000) -or $invalid.ExitCode -ne 87 -or (Test-Path $app)) { throw 'Unexpected silent setup behavior.' }
 Run-Checked $stockSetup '--silent-install'
 Wait-Fixture $stock 'RustDesk'
 $stockHash=(Get-FileHash $stock -Algorithm SHA256).Hash
@@ -92,13 +94,13 @@ Run-Checked (Join-Path $package 'LegacySetup.exe') '--silent-install'
 Wait-Fixture $app 'Desktop'
 Stop-Service Desktop -ErrorAction Stop
 foreach($process in @(Get-Process Desktop -ErrorAction SilentlyContinue)) { if($process.Path -ieq $app) { Stop-Process -Id $process.Id -Force; if(-not $process.WaitForExit(30000)) {throw 'Legacy fixture process did not exit.'} } }
-Run-Checked $setup '--install-viewer --no-weekly --quiet'
+Run-Checked $tests '--vm-viewer'
 if((Get-Item $app).VersionInfo.ProductVersion -ne '1.5.5.2') { throw 'Legacy maintenance migration failed.' }
 Uninstall-Native
 $deadline=[DateTime]::UtcNow.AddSeconds(90)
 while(((Test-Path $app) -or (Test-Path $component)) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 2 }
 if((Test-Path $app) -or (Test-Path $component)) { throw 'Legacy migration fixture cleanup incomplete.' }
-Run-Checked $setup '--install-viewer --no-weekly --quiet'
+Run-Checked $tests '--vm-viewer'
 if(-not(Test-Path $app) -or -not(Test-Path $component)) { throw 'Bundled installation incomplete.' }
 if((Get-FileHash $component -Algorithm SHA256).Hash -cne (Get-FileHash (Join-Path $package 'DesktopManager.exe') -Algorithm SHA256).Hash) { throw 'Installed management component does not match the embedded build.' }
 if((Get-Item $app).VersionInfo.ProductVersion -ne '1.5.5.2') { throw 'Installed PE version mismatch.' }
@@ -116,7 +118,7 @@ if(-not $desktopHandler.Contains($app) -or -not $stockHandler.Contains($stock)) 
 Run-Checked $tests '--pure'
 Run-Checked $tests '--screenshots'
 $nativeConnectionError=$null
-try { & (Join-Path $PSScriptRoot 'Test-NativeConnection.ps1') -SetupPath $setup }
+try { & (Join-Path $PSScriptRoot 'Test-NativeConnection.ps1') -HarnessPath $tests }
 catch {
     $nativeConnectionError=$_.Exception.Message
     Write-Output ('Native connection test failed; retaining its failure while testing the remaining lifecycle: '+$nativeConnectionError)
@@ -126,11 +128,11 @@ Run-Checked $tests '--vm-pair'
 if((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Desktop').DisplayVersion -ne '1.5.5.2') { throw 'Pairing truncated the Installed apps version.' }
 # Stop the network transport service while the in-process mock owns check-ins.
 Stop-Service DesktopRemoteManagement -ErrorAction Stop
-Run-Checked $setup '--install-viewer --no-weekly --quiet'
+Run-Checked $tests '--vm-viewer'
 Stop-Service DesktopRemoteManagement -ErrorAction Stop
 Stop-Service Desktop -ErrorAction Stop
 foreach($process in @(Get-Process Desktop -ErrorAction SilentlyContinue)) { if($process.Path -ieq $app) { Stop-Process -Id $process.Id -Force } }
-Run-Checked $setup '--rollback --quiet'
+Run-Checked $tests '--vm-rollback'
 Run-Checked $tests '--vm-binding'
 Run-SystemTest '--vm-remove'
 Run-SystemTest '--vm-result-retry'
@@ -144,7 +146,7 @@ if(Test-Path $component) { throw 'Independent reporter cleanup incomplete.' }
 if((Test-Path (Join-Path $state 'enrollment.dpapi')) -or (Get-Service DesktopRemoteManagement -ErrorAction SilentlyContinue) -or (Get-Process DesktopManager -ErrorAction SilentlyContinue)) { throw 'Reporter service, process or credential remained after acknowledgment.' }
 if(-not(Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\RustDesk') -or (Get-FileHash $stock -Algorithm SHA256).Hash -cne $stockHash -or (Get-Service RustDesk).Status -ne 'Running') { throw 'Unrelated stock installation changed.' }
 # Verify standalone Windows uninstall without any portal credential/connection.
-Run-Checked $setup '--install-viewer --no-weekly --quiet'
+Run-Checked $tests '--vm-viewer'
 Uninstall-Native
 $deadline=[DateTime]::UtcNow.AddSeconds(90)
 while(((Test-Path $app) -or (Test-Path $component)) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 2 }

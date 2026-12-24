@@ -49,9 +49,9 @@ are relative to `/api/desktop/managed/v1`.
    silently move another account's device. A failure leaves a visible local
    error and must not claim enrollment.
 
-Supported permissions: `status`, `native_connect`, `browser_connect`, `updates`,
+Recognized permission names (omit browser and wake in R2): `status`, `native_connect`, `browser_connect`, `updates`,
 `uninstall`, and optional `wake`. This incoming-client flow requires `status`
-and at least one connection permission; a status-only grant must not enable
+and explicit `native_connect`; a status-only grant must not enable
 incoming access and is refused. Other permissions are separately granted.
 No arbitrary commands or unattended password
 distribution are supported. Fresh incoming connections require the normal
@@ -61,7 +61,7 @@ settings on an explicitly reviewed upgrade.
 Redacted approved display example:
 
 ```json
-{"state":"approved","approval_id":"approval-example","account_id":"account-a","account_name":"Preview operator A","organization_id":"org-a","organization_name":"Preview office","site_id":"site-a","site_name":"Office test site","permissions":["status","native_connect","browser_connect","uninstall","updates"],"server_identity":{"id_server":"129.213.53.59","relay_server":"129.213.53.59","key":"PUBLIC_SERVER_KEY"}}
+{"state":"approved","approval_id":"approval-example","account_id":"account-a","account_name":"Preview operator A","organization_id":"org-a","organization_name":"Preview office","site_id":"site-a","site_name":"Office test site","permissions":["status","native_connect","uninstall","updates"],"server_identity":{"id_server":"129.213.53.59","relay_server":"129.213.53.59","key":"PUBLIC_SERVER_KEY"}}
 ```
 
 ## Status and connections
@@ -75,9 +75,11 @@ copy ID and reconnect attached to the same row across updates. A manually
 entered ID is never promoted to verified by a UI action.
 Use the reported `computer_name` as an initial display label, preserving any
 operator-edited name and notes on later check-ins and upgrades.
-The service checks in every three minutes while running, retrying after offline
-failures. Choose and document an online grace interval appropriate to that
-cadence (for example eight minutes); do not reuse a shorter legacy agent timeout.
+R2 targets one check-in per 60 seconds in the existing Windows service. Do not
+also register the legacy scheduled task. A slow tick never overlaps another.
+For R2 use a 180-second online grace period based on server receipt time.
+Keep the earlier grace period for old clients. The native version is shared
+with the prior preview, so distinguish R2 using a separate test cohort.
 `id_verified` means the paired native executable reported its own ID; it does
 not imply that rendezvous is reachable. Display `rendezvous_key_confirmed`
 separately from agent heartbeat, and do not claim remote connection readiness

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$SetupPath)
+param([Parameter(Mandatory=$true)][string]$HarnessPath)
 $ErrorActionPreference='Stop'
 if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable Windows runner required.' }
 Add-Type -AssemblyName UIAutomationClient
@@ -61,7 +61,7 @@ if(-not $accepted) {
     $graphics=[Drawing.Graphics]::FromImage($image)
     try {
         $graphics.CopyFromScreen($bounds.Location,[Drawing.Point]::Empty,$bounds.Size)
-        $image.Save((Join-Path (Split-Path $SetupPath) 'screenshots/native-loopback-observed.png'))
+        $image.Save((Join-Path (Split-Path $HarnessPath) 'screenshots/native-loopback-observed.png'))
     } finally { $graphics.Dispose();$image.Dispose() }
     throw 'Native loopback local-approval button was not observable on this runner; connection test is not passed.'
 }
@@ -74,7 +74,7 @@ do {
     if(-not $frame) { Start-Sleep -Seconds 1 }
 } until($frame -or [DateTime]::UtcNow -ge $deadline)
 if(-not $frame) { throw 'Native loopback did not receive a video frame; process startup is insufficient.' }
-$update=Start-Process -FilePath (Resolve-Path $SetupPath).Path -ArgumentList '--install-viewer --no-weekly --quiet' -PassThru -WindowStyle Hidden
+$update=Start-Process -FilePath (Resolve-Path $HarnessPath).Path -ArgumentList '--vm-viewer' -PassThru -WindowStyle Hidden
 if(-not $update.WaitForExit(30000) -or $update.ExitCode -ne 1) { throw 'An active-session update was not refused.' }
 if((Get-FileHash $app -Algorithm SHA256).Hash -cne $hash) { throw 'An active session changed native files.' }
 # Only this disposable viewer fixture is closed. Never target the stock peer.

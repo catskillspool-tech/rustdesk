@@ -110,6 +110,8 @@ namespace DesktopRemote.Management
 
     internal sealed class SetupWindow : Form
     {
+        internal int Outcome { get; private set; }
+        private readonly bool existingPair;
         private readonly RadioButton viewer = new RadioButton { Text = "Install on this PC — viewer only", Checked = true, AutoSize = true };
         private readonly RadioButton paired = new RadioButton { Text = "Add this computer — pair after installation", AutoSize = true };
         private readonly CheckBox weekly = new CheckBox { Text = "Check for DesktopRemote updates once a week", Checked = true, AutoSize = true };
@@ -119,7 +121,8 @@ namespace DesktopRemote.Management
         private bool busy;
         internal SetupWindow()
         {
-            Text = "Desktop " + BuildInfo.Version + " — managed preview setup";
+            Outcome = 1602;
+            Text = "Desktop " + BuildInfo.Version + " — Desktop Custom R2 setup";
             AutoScaleMode = AutoScaleMode.Dpi; Size = new Size(720, 570); MinimumSize = Size; StartPosition = FormStartPosition.CenterScreen;
             var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(26) };
             using (var input = new MemoryStream(Setup.Resource("Logo")))
@@ -128,49 +131,62 @@ namespace DesktopRemote.Management
             panel.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(620, 0), Text = "Review build. Keep the existing deployment until managed preview tests pass. This installer keeps the tray, connection indicators and Windows uninstall available. It does not change an unrelated RustDesk installation." });
             panel.Controls.Add(viewer); panel.Controls.Add(paired); panel.Controls.Add(weekly);
             panel.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(620, 0), Text = "Add this computer requires approval in " + Product.Portal + " and a separate local approval showing the organization, account, site and permissions. No password or reusable enrollment secret is included in this EXE." });
+            panel.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(620, 0), Text = "Remote support preview. Pairing reports this device's ID and status every minute. Approve only an organization you recognize. New connections require local approval on a fresh installation. Setup never sends your RustDesk password." });
             panel.Controls.Add(install); panel.Controls.Add(rollback); panel.Controls.Add(status); Controls.Add(panel);
             var enrollment = Storage.Enrollment();
+            existingPair = enrollment != null;
             if (enrollment == null && File.Exists(Product.Application))
             {
                 viewer.Text = "Update existing Desktop — retain its existing native access settings";
                 status.Text = "This installation is not portal-paired. Existing native incoming/authentication settings are retained; updating does not authorize a new portal account.";
                 if (File.Exists(Product.Component)) weekly.Checked = WeeklyUpdates.Enabled;
             }
-            if (enrollment != null && enrollment.Activated)
+            if (enrollment != null)
             {
                 viewer.Text = "Update this paired Desktop — preserve identity and authorized access";
                 paired.Enabled = false; status.Text = "This PC already has a protected enrollment. Its account, site, permissions and credential will be retained.";
                 weekly.Checked = WeeklyUpdates.Enabled;
+                if (!enrollment.Activated) status.Text = "Activation incomplete. Use Desktop management to review this pairing." ;
             }
             install.Click += async (sender, args) => await Install();
             rollback.Click += async (sender, args) => await Rollback();
             FormClosing += (sender, args) => { if (busy) args.Cancel = true; };
         }
-        private void Busy(bool value) { busy = value; install.Enabled = rollback.Enabled = viewer.Enabled = paired.Enabled = weekly.Enabled = !value; }
+        private void Busy(bool value)
+        {
+            busy = value;
+            install.Enabled = rollback.Enabled = viewer.Enabled = weekly.Enabled = !value;
+            paired.Enabled = false;
+            if (!value && !existingPair)
+            {
+                try { paired.Enabled = Storage.Enrollment() == null; }
+                catch (Exception) { status.Text = "Cannot verify local enrollment. Review protected settings before pairing."; }
+            }
+        }
         private async Task Install()
         {
             var add = paired.Checked; var checks = weekly.Checked;
+            Outcome = 1;
             Busy(true); status.Text = "Installing and verifying Desktop. Active or unknown sessions defer an upgrade.";
             try
             {
                 await Task.Run(() => Setup.Install(checks));
+                Outcome = 20;
                 if (add)
                 {
                     using (var portal = new Portal()) using (var window = new ManagementWindow(portal)) window.ShowDialog(this);
-                    var enrollment = Storage.Enrollment();
-                    if (enrollment == null || !enrollment.Activated)
-                    {
-                        status.Text = "The client was installed, but management pairing was not confirmed. No successful portal enrollment is claimed. Existing authorized access was retained.";
-                        return;
-                    }
+                }
+                var current = Storage.Enrollment();
+                if (current != null)
+                {
+                    if (!current.Activated) { status.Text = "Activation incomplete. Review the portal before retrying."; return; }
+                    Native.SameBinding(current);
                     using (var service = Services.Find(Product.Service))
                         if (service == null || service.Status != System.ServiceProcess.ServiceControllerStatus.Running)
-                        {
-                            status.Text = "Portal pairing exists, but the management service is not running. The managed setup is incomplete; review its error before switching deployments.";
-                            return;
-                        }
-                    Native.SameBinding(enrollment);
+                        { status.Text = "Management service unavailable. Installation is not confirmed as managed."; return; }
                 }
+                Outcome = SetupProgram.InstallOutcome(add || existingPair, current != null);
+                if (Outcome == 20) { status.Text = "The expected enrollment is missing. Review the portal before retrying."; return; }
                 status.Text = "Installation verified. Setup is closing.";
                 await Task.Delay(1000); busy = false; Close();
             }
@@ -181,7 +197,8 @@ namespace DesktopRemote.Management
         {
             if (MessageBox.Show("Restore this installation's retained previous files and settings? Close its sessions first. Other RustDesk installations are not changed.", "Desktop rollback", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             Busy(true);
-            try { await Task.Run(() => { using (Storage.LeaseOperation()) Transaction.Rollback(); }); status.Text = "Previous version restored. Its existing identity and configuration were retained."; }
+            Outcome = 1;
+            try { await Task.Run(() => { using (Storage.LeaseOperation()) Transaction.Rollback(); }); Outcome = 30; status.Text = "Previous version restored. Its existing identity and configuration were retained."; }
             catch (Exception error) { status.Text = error.Message; }
             finally { Busy(false); }
         }
@@ -189,21 +206,38 @@ namespace DesktopRemote.Management
 
     internal static class SetupProgram
     {
+        internal static int InstallOutcome(bool expectedBinding, bool verifiedBinding)
+        {
+            return verifiedBinding ? 0 : (expectedBinding ? 20 : 10);
+        }
+        internal static bool ValidArguments(string[] args)
+        {
+            return args.Length == 0 || args.SequenceEqual(new[] { "--update" });
+        }
+        internal static int ExitStatus(bool update, int outcome)
+        {
+            // The native update launcher treats every nonzero exit code as failure.
+            return update && outcome == 10 ? 0 : outcome;
+        }
         [STAThread]
         private static int Main(string[] args)
         {
             try
             {
                 Storage.RequireAdministrator();
-                if (args.SequenceEqual(new[] { "--install-viewer", "--no-weekly", "--quiet" })) { Setup.Install(false); return 0; }
-                if (args.SequenceEqual(new[] { "--rollback", "--quiet" })) { using (Storage.LeaseOperation()) Transaction.Rollback(); return 0; }
-                if (args.Length != 0 && !args.SequenceEqual(new[] { "--update" })) throw new InvalidOperationException("Unsupported setup arguments. Pairing always requires the visible approval flow.");
-                Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false); Application.Run(new SetupWindow()); return 0;
+                if (!ValidArguments(args)) return 87;
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                using (var window = new SetupWindow())
+                {
+                    Application.Run(window);
+                    return ExitStatus(args.Length == 1, window.Outcome);
+                }
             }
             catch (Exception error)
             {
                 try { Storage.Save("setup-error.json", new { error = error.Message, at = DateTime.UtcNow.ToString("o") }); } catch (Exception) { /* Preserve the original failure if protected storage is unavailable. */ }
-                if (!args.Contains("--quiet")) MessageBox.Show(error.Message, "Desktop setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(error.Message, "Desktop setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
         }

@@ -1,13 +1,16 @@
-# Desktop 1.5.5.2 managed preview
+# Desktop Custom 1.5.5.2 R2 development review
 
-This is a review package on `desktop-managed-preview-1552`, based on reviewed
+This is a review package on `desktop-custom-r2`, based on reviewed
 commit `0846897ac9e567aa3f075b24713064d8b4ec790a`. Keep the working stock and
 existing managed deployments in service. This branch does not publish a
 release or deploy the portal. Real preview integration remains a release gate.
 
+See [R2 operator handoff](R2.md), [API contract](contract/portal-v1.md)
+and [signing gates](Signing.md). Historical native changes below predate R2.
+
 ## Package
 
-`DesktopRemote-Setup-1.5.5.2.exe` is one administrator-approved Windows x64
+`Desktop-Custom-Review-1.5.5.2-R2.exe` is one administrator-approved Windows x64
 installer targeting .NET Framework 4.8. It embeds the native Desktop payload,
 independent management component, supplied branding and upstream license.
 There is no separate enrollment BAT, account-specific installer or cleanup EXE.

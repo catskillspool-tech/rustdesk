@@ -56,6 +56,38 @@ namespace DesktopRemote.Management
         }
         private static async Task Pure()
         {
+            var grants = new[]{"status","native_connect","updates","uninstall"};
+            Assert(!Agent.Capabilities(null,true,true,true).Any(),"missing grant");
+            Assert(Agent.Capabilities(new[]{"status"},true,true,true).SequenceEqual(new[]{"status"}),"no implicit management permissions");
+            Assert(Agent.Capabilities(grants,false,true,true).SequenceEqual(new[]{"status"}),"unverified native binding");
+            Assert(Agent.Capabilities(grants,true,false,false).SequenceEqual(new[]{"status","removal_v2"}),"offline service and disabled updates");
+            Assert(Agent.Capabilities(grants,true,true,true).SequenceEqual(new[]{"status","native_connect","removal_v2","weekly_updates"}),"verified enabled capabilities");
+            var evidence = new Dictionary<string,bool> {{"registration_absent",true},{"service_absent",true},{"executable_absent",true},{"processes_absent",true}};
+            Assert(Services.Verified(evidence),"complete removal evidence");
+            foreach (var field in evidence.Keys.ToArray())
+            {
+                evidence[field] = false;
+                Assert(!Services.Verified(evidence),"reject false " + field);
+                evidence.Remove(field);
+                Assert(!Services.Verified(evidence),"reject missing " + field);
+                evidence[field] = true;
+            }
+            Assert(SetupProgram.ValidArguments(new string[0]),"visible setup");
+            Assert(SetupProgram.ValidArguments(new[]{"--update"}),"visible update");
+            foreach (string option in new[]{"--quiet","--password","--install-viewer","--enroll","--rollback"})
+                Assert(!SetupProgram.ValidArguments(new[]{option}),"reject " + option);
+            Assert(!SetupProgram.ValidArguments(new[]{"--update","--quiet"}),"reject mixed arguments");
+            Assert(SetupProgram.InstallOutcome(true,true)==0,"confirmed pairing");
+            Assert(SetupProgram.InstallOutcome(false,true)==0,"verified existing pairing");
+            Assert(SetupProgram.InstallOutcome(false,false)==10,"local only");
+            Assert(SetupProgram.InstallOutcome(true,false)==20,"missing pairing never succeeds");
+            Assert(SetupProgram.ExitStatus(true,10)==0,"successful local update returns native success");
+            Assert(SetupProgram.ExitStatus(false,10)==10,"setup distinguishes local installation");
+            Assert(SetupProgram.ExitStatus(true,20)==20,"incomplete managed update stays incomplete");
+            Assert(SetupProgram.ExitStatus(false,1602)==1602,"user cancellation is not installation");
+            Assert(ManagementService.NextDelay(TimeSpan.Zero).TotalSeconds==60,"one minute interval");
+            Assert(ManagementService.NextDelay(TimeSpan.FromSeconds(17)).TotalSeconds==43,"account for work time");
+            Assert(ManagementService.NextDelay(TimeSpan.FromSeconds(61)).TotalSeconds==60,"skip missed ticks without flooding");
             Assert(Json.Text(Transaction.PayloadReport("executing C:\\fixture.exe\r\nWindows version: 10.0\r\nis windows7: false\r\n{\"id\":\"dummy\"}\r\n"), "id") == "dummy", "portable launcher diagnostics do not corrupt configuration report");
             await Refuses(() => { Transaction.PayloadReport("{\"id\":\"one\"}\n{\"id\":\"two\"}"); return Task.FromResult(0); }, "ambiguous native configuration report refused");
             var native = NativeDummy();
@@ -195,6 +227,8 @@ namespace DesktopRemote.Management
         {
             try {
                 if(args.SequenceEqual(new[]{"--pure"})) Pure().GetAwaiter().GetResult();
+                else if(args.SequenceEqual(new[]{"--vm-viewer"})) { DisposableOnly(); Setup.Install(false); }
+                else if(args.SequenceEqual(new[]{"--vm-rollback"})) { DisposableOnly(); using(Storage.LeaseOperation()) Transaction.Rollback(); }
                 else if(args.SequenceEqual(new[]{"--vm-pair"})) PairVm().GetAwaiter().GetResult();
                 else if(args.SequenceEqual(new[]{"--vm-remove"})) RemoveVm(false).GetAwaiter().GetResult();
                 else if(args.SequenceEqual(new[]{"--vm-receipt"})) RemoveVm(true).GetAwaiter().GetResult();
